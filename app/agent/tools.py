@@ -24,7 +24,7 @@ def check_availability(
 ) -> dict:
     """List the free appointment times on one day, grouped by doctor.
 
-    Use it before booking, and whenever the patient asks when a doctor is free.
+    Use it before booking or rescheduling, and whenever the patient asks when a doctor is free.
     If nothing is free that day, the result includes the nearest free slots as alternatives.
 
     Args:
@@ -57,4 +57,28 @@ def schedule_appointment(
     return appointments.schedule_appointment(patient_name, phone, doctor_name, start_time)
 
 
-TOOLS = [check_availability, schedule_appointment]
+@tool(parse_docstring=True)
+@logged_action("re_schedule_request")
+def re_schedule_request(
+    phone: Optional[str] = None,
+    current_date: Optional[str] = None,
+    new_start_time: Optional[str] = None,
+    doctor_name: Optional[str] = None,
+) -> dict:
+    """Move a patient's existing appointment to a new time, with the same doctor.
+
+    The appointment is found by the patient's phone number and its current date. Check
+    availability first. If the new time can't be booked, the appointment stays as it is
+    and the result may include alternatives to offer.
+
+    Args:
+        phone: The patient's phone number, e.g. 050-1234567.
+        current_date: The date of the existing appointment, YYYY-MM-DD.
+        new_start_time: The new time, clinic local, YYYY-MM-DDTHH:MM, e.g. 2026-12-21T11:30.
+        doctor_name: Optional. Only needed if the patient has several appointments that day.
+    """
+    return appointments.re_schedule_request(phone, current_date, new_start_time, doctor_name)
+
+
+# check_availability is a lookup that supports the two business actions below it.
+TOOLS = [check_availability, schedule_appointment, re_schedule_request]

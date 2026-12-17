@@ -33,6 +33,7 @@ DOCTORS = [
 DEMO_PATIENTS = [
     ("Dana Levi", "0501111111"),
     ("Yossi Ben-David", "0502222222"),
+    ("Rina Katz", "0503333333"),
 ]
 
 FILLER_PATIENTS = [
@@ -50,7 +51,7 @@ class DemoDates:
     """The days the demo scenarios were placed on (they move with today's date)."""
     next_day: date       # Dana's appointment
     second_day: date     # Yossi's two appointments
-    last_past_day: date  # the most recent working day that has passed
+    last_past_day: date  # Rina's appointment, already in the past
 
 
 def working_days(start: date, end: date) -> list[date]:
@@ -151,6 +152,7 @@ def seed(verbose: bool = True) -> DemoDates:
             book(conn, doctor["Dr. Noa Cohen"], next_day, time(10, 0), demo["0501111111"])
             book(conn, doctor["Dr. Noa Cohen"], second_day, time(9, 0), demo["0502222222"])
             book(conn, doctor["Dr. Daniel Peretz"], second_day, time(15, 0), demo["0502222222"])
+            book(conn, doctor["Dr. Avi Levi"], last_past_day, time(13, 0), demo["0503333333"])
 
             filler_count = book_fillers(conn, list(fillers.values()))
     finally:
@@ -160,17 +162,19 @@ def seed(verbose: bool = True) -> DemoDates:
         print(f"Database created: {db_file}")
         print(f"  {len(DOCTORS)} doctors, {slot_count} slots over {len(days)} working days "
               f"({days[0]} to {days[-1]}), {filler_count} filler bookings")
-        print_demo_guide(next_day, second_day)
+        print_demo_guide(next_day, second_day, last_past_day)
     return DemoDates(next_day, second_day, last_past_day)
 
 
-def print_demo_guide(next_day: date, second_day: date) -> None:
+def print_demo_guide(next_day: date, second_day: date, last_past_day: date) -> None:
     fmt = "%a %d/%m"
     print("\nDemo scenarios:")
     print(f"  Dana Levi 0501111111: Dr. Noa Cohen, {next_day:{fmt}} 10:00"
-          " -> anyone booking Dr. Cohen at that time gets 'slot taken' + 3 alternatives")
+          " -> reschedule it; anyone else booking Dr. Cohen then gets 'slot taken'")
     print(f"  Yossi Ben-David 0502222222: Dr. Cohen 09:00 and Dr. Peretz 15:00 on"
-          f" {second_day:{fmt}} -> booking him another doctor at 09:00 = 'already booked'")
+          f" {second_day:{fmt}} -> reschedule without naming the doctor = 'which one?'")
+    print(f"  Rina Katz 0503333333: Dr. Avi Levi, {last_past_day:{fmt}} 13:00"
+          " (already passed) -> can't be rescheduled")
     print("  A past date -> refused; a Friday/Saturday -> no slots, nearest ones offered")
     print("  A new phone number -> the patient is registered while booking")
 

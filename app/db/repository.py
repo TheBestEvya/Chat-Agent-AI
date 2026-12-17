@@ -30,6 +30,11 @@ def list_doctors(conn: sqlite3.Connection) -> list[Row]:
     return conn.execute("SELECT id, full_name, specialty FROM doctors ORDER BY id").fetchall()
 
 
+def get_doctor(conn: sqlite3.Connection, doctor_id: int) -> Row:
+    return conn.execute(
+        "SELECT id, full_name, specialty FROM doctors WHERE id = ?", (doctor_id,)).fetchone()
+
+
 # ---------- Schedule ----------
 
 def free_slots_between(
@@ -72,6 +77,27 @@ def patient_booking_at(conn: sqlite3.Connection, patient_id: int, start_time: st
         SLOT_SELECT + "WHERE s.patient_id = ? AND s.start_time = ? AND s.status = 'booked'",
         (patient_id, start_time),
     ).fetchone()
+
+
+def patient_bookings_between(
+    conn: sqlite3.Connection, patient_id: int, start: str, end: str
+) -> list[Row]:
+    """The patient's appointments starting in [start, end), by time."""
+    return conn.execute(
+        SLOT_SELECT + "WHERE s.patient_id = ? AND s.status = 'booked' "
+        "AND s.start_time >= ? AND s.start_time < ? ORDER BY s.start_time",
+        (patient_id, start, end),
+    ).fetchall()
+
+
+def release_slot(conn: sqlite3.Connection, slot_id: int, patient_id: int) -> bool:
+    """Free the slot, but only if it is still this patient's booking."""
+    cur = conn.execute(
+        "UPDATE schedule SET status = 'free', patient_id = NULL, updated_at = ? "
+        "WHERE id = ? AND status = 'booked' AND patient_id = ?",
+        (utc_now_iso(), slot_id, patient_id),
+    )
+    return cur.rowcount == 1
 
 
 def claim_slot(conn: sqlite3.Connection, slot_id: int, patient_id: int) -> bool:

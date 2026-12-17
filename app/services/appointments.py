@@ -1,6 +1,8 @@
-"""Appointment rules: what is free, what can be booked, and what to offer instead. No LLM here.
+"""Appointment rules: what is free, what can be booked or moved, and what to offer instead.
+No LLM here.
 
-Every public function returns a result dict (see results.py) and never raises to its caller.
+Every public function returns a result dict (see results.py), refusals included. Only a real
+bug raises; the tools' logging wrapper turns that into an "error" result.
 """
 
 import sqlite3
@@ -61,51 +63,69 @@ def schedule_appointment(
             start_time=start_time)
         if len(name) < 2:
             raise NeedsInfo("invalid_name", "Ask for the patient's full name.")
-        normalized_phone = patients.normalize_phone(phone_text)
-        if normalized_phone is None:
-            raise NeedsInfo("invalid_phone",
-                            "That phone number isn't valid; ask for it again (e.g. 050-1234567).")
-        start = _parse_start(start_text)
-        if start <= now_local():
-            raise Failed("time_in_past", "That time has already passed.")
+        normalized_phone = _valid_phone(phone_text)
+        slot_time = _future_slot_time(start_text, field="start_time")
 
         # One transaction: if any check below fails, a newly registered patient is rolled back too.
         with transaction() as conn:
             doctor = _pick_one_doctor(conn, doctor_text)
-            slot_time = start.strftime(SLOT_FORMAT)
-            slot = repo.find_slot(conn, doctor["id"], slot_time)
-            if slot is None:
-                raise Failed(
-                    "no_such_slot",
-                    f"{doctor['full_name']} has no appointment starting at {slot_time} "
-                    "(outside working hours, or not on a 30-minute mark). Offer the alternatives.",
-                    alternatives=_alternatives(conn, doctor, slot_time))
-            if slot["status"] != "free":
-                raise _slot_taken(conn, doctor, slot_time)
-
+            slot = _bookable_slot(conn, doctor, slot_time)
             patient = patients.find_or_create(conn, name, normalized_phone)
-            clash = repo.patient_booking_at(conn, patient["id"], slot_time)
-            if clash is not None:
-                raise Failed(
-                    "patient_already_booked",
-                    f"{patient['full_name']} already has an appointment at that time "
-                    f"with {clash['doctor']}.")
+            _refuse_if_patient_busy(conn, patient, slot_time)
 
             if not repo.claim_slot(conn, slot["id"], patient["id"]):
                 raise _slot_taken(conn, doctor, slot_time)  # someone booked it a moment ago
 
-            result = success(appointment={
-                "patient_name": patient["full_name"],
-                "phone": patient["phone"],
-                "doctor": doctor["full_name"],
-                "specialty": doctor["specialty"],
-                "start_time": slot["start_time"],
-                "end_time": slot["end_time"],
-            })
+            result = success(appointment=_appointment_info(patient, slot))
             if patient["full_name"] != name:
                 result["note"] = (f"This phone number is registered to {patient['full_name']}; "
                                   "the appointment was booked under that name.")
             return result
+    except ActionRefused as refusal:
+        return refusal.result
+
+
+def re_schedule_request(
+    phone: Optional[str],
+    current_date: Optional[str],
+    new_start_time: Optional[str],
+    doctor_name: Optional[str] = None,
+) -> dict:
+    """Move a patient's upcoming appointment to a new time with the same doctor.
+
+    The appointment is found by phone + its date (+ doctor, if the patient has several that
+    day). The new slot is claimed and the old one freed in ONE transaction: the patient never
+    ends up with no appointment, or with two.
+    """
+    try:
+        phone_text, current_text, new_text = _require(
+            phone=phone, current_date=current_date, new_start_time=new_start_time)
+        normalized_phone = _valid_phone(phone_text)
+        current_day = _parse_day(current_text)
+        new_time = _future_slot_time(new_text, field="new_start_time")
+
+        with transaction() as conn:
+            patient, current = _find_appointment(conn, normalized_phone, current_day, doctor_name)
+            if current["start_time"] <= _now():
+                raise Failed("appointment_in_past",
+                             f"The appointment on {current['start_time']} has already passed.")
+            if new_time == current["start_time"]:
+                raise Failed("same_time", "The appointment is already at that time.")
+
+            doctor = repo.get_doctor(conn, current["doctor_id"])
+            new_slot = _bookable_slot(conn, doctor, new_time)
+            _refuse_if_patient_busy(conn, patient, new_time)
+
+            # Claim the new slot first: if that fails, nothing has changed yet.
+            if not repo.claim_slot(conn, new_slot["id"], patient["id"]):
+                raise _slot_taken(conn, doctor, new_time)
+            if not repo.release_slot(conn, current["id"], patient["id"]):
+                # Can't happen while nothing else changes appointments; if it ever does, the
+                # crash rolls back the claim above, so the patient keeps their original slot.
+                raise RuntimeError(f"Could not free slot {current['id']} while rescheduling")
+
+            return success(appointment=_appointment_info(patient, new_slot),
+                           previous_start_time=current["start_time"])
     except ActionRefused as refusal:
         return refusal.result
 
@@ -129,19 +149,87 @@ def _parse_day(value: str) -> date:
         raise NeedsInfo("invalid_date", "date must look like 2026-12-20.") from None
 
 
-def _parse_start(value: str) -> datetime:
+def _valid_phone(text: str) -> str:
+    normalized = patients.normalize_phone(text)
+    if normalized is None:
+        raise NeedsInfo("invalid_phone",
+                        "That phone number isn't valid; ask for it again (e.g. 050-1234567).")
+    return normalized
+
+
+def _parse_start(value: str, field: str) -> datetime:
     """'2026-12-20T10:00' (clinic time) -> datetime. A time zone, if given, is converted."""
     if len(value) <= 10:  # a date with no time, e.g. "2026-12-20"
         raise NeedsInfo("missing_fields", "Ask the patient what time they want.",
-                        missing_fields=["start_time"])
+                        missing_fields=[field])
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
-        raise NeedsInfo("invalid_start_time",
-                        "start_time must look like 2026-12-20T10:00 (clinic time).") from None
+        raise NeedsInfo(f"invalid_{field}",
+                        f"{field} must look like 2026-12-20T10:00 (clinic time).") from None
     if parsed.tzinfo is not None:
         parsed = parsed.astimezone(CLINIC_TZ).replace(tzinfo=None)
     return parsed.replace(second=0, microsecond=0)
+
+
+def _future_slot_time(value: str, field: str) -> str:
+    """Parse a requested time, refuse it if it has passed, return it in slot format."""
+    start = _parse_start(value, field)
+    if start <= now_local():
+        raise Failed("time_in_past", "That time has already passed.")
+    return start.strftime(SLOT_FORMAT)
+
+
+# ---------- Slots and appointments ----------
+
+def _bookable_slot(conn: sqlite3.Connection, doctor: sqlite3.Row, slot_time: str) -> sqlite3.Row:
+    """The doctor's slot at that time, if it exists and is free; otherwise refuse with alternatives."""
+    slot = repo.find_slot(conn, doctor["id"], slot_time)
+    if slot is None:
+        raise Failed(
+            "no_such_slot",
+            f"{doctor['full_name']} has no appointment starting at {slot_time} "
+            "(outside working hours, or not on a 30-minute mark). Offer the alternatives.",
+            alternatives=_alternatives(conn, doctor, slot_time))
+    if slot["status"] != "free":
+        raise _slot_taken(conn, doctor, slot_time)
+    return slot
+
+
+def _refuse_if_patient_busy(conn: sqlite3.Connection, patient: sqlite3.Row, slot_time: str) -> None:
+    clash = repo.patient_booking_at(conn, patient["id"], slot_time)
+    if clash is not None:
+        raise Failed("patient_already_booked",
+                     f"{patient['full_name']} already has an appointment at that time "
+                     f"with {clash['doctor']}.")
+
+
+def _find_appointment(
+    conn: sqlite3.Connection, phone: str, day: date, doctor_name: Optional[str]
+) -> tuple[sqlite3.Row, sqlite3.Row]:
+    """(patient, appointment): the one appointment of this phone number's patient on that
+    day, narrowed down by doctor if they named one."""
+    # Same answer for "unknown phone" and "no appointment that day": never reveal whether a
+    # phone number belongs to a patient of the clinic.
+    not_found = Failed("appointment_not_found",
+                       "No appointment was found for that phone number on that date. "
+                       "Check both with the patient.")
+    patient = repo.get_patient_by_phone(conn, phone)
+    if patient is None:
+        raise not_found
+    day_start = f"{day.isoformat()}T00:00"
+    next_day_start = f"{(day + timedelta(days=1)).isoformat()}T00:00"
+    appointments = repo.patient_bookings_between(conn, patient["id"], day_start, next_day_start)
+    if doctor_name and doctor_name.strip():
+        wanted = _name_words(doctor_name)
+        appointments = [a for a in appointments if wanted <= _name_words(a["doctor"])]
+    if not appointments:
+        raise not_found
+    if len(appointments) > 1:
+        raise NeedsInfo("ambiguous_appointment",
+                        "The patient has several appointments that day; ask which one.",
+                        candidates=[_slot_info(a) for a in appointments])
+    return patient, appointments[0]
 
 
 # ---------- Doctors ----------
@@ -208,6 +296,17 @@ def _now() -> str:
 
 def _doctor_info(doctor: sqlite3.Row) -> dict:
     return {"doctor": doctor["full_name"], "specialty": doctor["specialty"]}
+
+
+def _appointment_info(patient: sqlite3.Row, slot: sqlite3.Row) -> dict:
+    return {
+        "patient_name": patient["full_name"],
+        "phone": patient["phone"],
+        "doctor": slot["doctor"],
+        "specialty": slot["specialty"],
+        "start_time": slot["start_time"],
+        "end_time": slot["end_time"],
+    }
 
 
 def _slot_info(slot: sqlite3.Row) -> dict:

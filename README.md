@@ -1,7 +1,8 @@
 # Clinic AI Agent
 
-A chat agent for a health clinic with two business actions, checking availability and
-scheduling an appointment, plus an admin dashboard that shows every action the agent takes.
+A chat agent for a health clinic with two business actions, scheduling an appointment and
+rescheduling one (supported by an availability lookup), plus an admin dashboard that shows
+every action the agent takes.
 
 > Work in progress: this README is completed in the last step.
 
@@ -36,7 +37,7 @@ app/
   models.py                Patient, Doctor, ScheduleSlot
   api/routes.py            HTTP endpoints
   agent/tools.py           the tools the agent calls (thin, logged wrappers)
-  services/appointments.py clinic rules: availability, booking, alternatives
+  services/appointments.py clinic rules: availability, booking, rescheduling, alternatives
   services/patients.py     phone number rules, find or register a patient
   services/results.py      the result shape every action returns
   services/action_log.py   logs every action call (written by code, not the model)
