@@ -1,0 +1,5 @@
+fastapi>=0.115
+uvicorn[standard]>=0.32
+pydantic-settings>=2.6
+# Windows has no built-in time zone database; zoneinfo needs this package there.
+tzdata>=2024.1
