@@ -1,0 +1,60 @@
+"""The tools the agent can call.
+
+Each tool is a thin layer:
+- its docstring tells the model when to use it and what each argument means;
+- @logged_action writes the action_log row and turns crashes into an "error" result;
+- the service in app/services/ does the actual work and applies the clinic's rules.
+
+Arguments the patient must supply are Optional on purpose: if the model calls a tool before
+it has them, the service answers needs_info + missing_fields instead of the model guessing.
+"""
+
+from typing import Optional
+
+from langchain_core.tools import tool
+
+from app.services import appointments
+from app.services.action_log import logged_action
+
+
+@tool(parse_docstring=True)
+@logged_action("check_availability")
+def check_availability(
+    date: str, specialty: Optional[str] = None, doctor_name: Optional[str] = None
+) -> dict:
+    """List the free appointment times on one day, grouped by doctor.
+
+    Use it before booking, and whenever the patient asks when a doctor is free.
+    If nothing is free that day, the result includes the nearest free slots as alternatives.
+
+    Args:
+        date: The day to check, YYYY-MM-DD.
+        specialty: Optional. Only doctors of this specialty, e.g. "family medicine".
+        doctor_name: Optional. Only this doctor, e.g. "Cohen" or "Dr. Noa Cohen".
+    """
+    return appointments.check_availability(date, specialty, doctor_name)
+
+
+@tool(parse_docstring=True)
+@logged_action("schedule_appointment")
+def schedule_appointment(
+    patient_name: Optional[str] = None,
+    phone: Optional[str] = None,
+    doctor_name: Optional[str] = None,
+    start_time: Optional[str] = None,
+) -> dict:
+    """Book an appointment for a patient.
+
+    Only pass details the patient actually gave; never invent a name or phone number.
+    If the slot is taken, the result includes alternatives to offer.
+
+    Args:
+        patient_name: The patient's full name.
+        phone: The patient's phone number, e.g. 050-1234567. It identifies the patient.
+        doctor_name: The doctor, e.g. "Cohen" or "Dr. Noa Cohen".
+        start_time: Clinic local time, YYYY-MM-DDTHH:MM, e.g. 2026-12-20T10:00.
+    """
+    return appointments.schedule_appointment(patient_name, phone, doctor_name, start_time)
+
+
+TOOLS = [check_availability, schedule_appointment]

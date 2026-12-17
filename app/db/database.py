@@ -1,6 +1,8 @@
 """Opening the SQLite database and creating its tables."""
 
 import sqlite3
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional
 
@@ -17,6 +19,18 @@ def connect(db_path: Optional[Path] = None) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")  # SQLite leaves this off unless asked, per connection
     return conn
+
+
+@contextmanager
+def transaction() -> Generator[sqlite3.Connection, None, None]:
+    """Open a connection for one unit of work: commit if the block ends normally,
+    roll back if it raises, and always close the connection."""
+    conn = connect()
+    try:
+        with conn:  # sqlite3: commit on success, rollback on exception
+            yield conn
+    finally:
+        conn.close()
 
 
 def init_db(conn: sqlite3.Connection) -> None:

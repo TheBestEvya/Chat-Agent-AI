@@ -1,0 +1,122 @@
+"""All SQL for the clinic lives here.
+
+Functions take an open connection and return rows or simple values. They hold no business
+rules: deciding whether something is allowed is the job of app/services/.
+"""
+
+import sqlite3
+from collections.abc import Sequence
+from typing import Optional
+
+from app.clock import utc_now_iso
+
+Row = sqlite3.Row
+
+# Slot rows always come with their doctor's name and specialty.
+SLOT_SELECT = """
+    SELECT s.id, s.doctor_id, s.start_time, s.end_time, s.status, s.patient_id,
+           d.full_name AS doctor, d.specialty
+    FROM schedule s JOIN doctors d ON d.id = s.doctor_id
+"""
+
+
+def _placeholders(values: Sequence) -> str:
+    return ", ".join("?" for _ in values)
+
+
+# ---------- Doctors ----------
+
+def list_doctors(conn: sqlite3.Connection) -> list[Row]:
+    return conn.execute("SELECT id, full_name, specialty FROM doctors ORDER BY id").fetchall()
+
+
+# ---------- Schedule ----------
+
+def free_slots_between(
+    conn: sqlite3.Connection, doctor_ids: Sequence[int], start: str, end: str
+) -> list[Row]:
+    """Free slots of these doctors starting in [start, end), by doctor, then time."""
+    return conn.execute(
+        SLOT_SELECT
+        + f"WHERE s.status = 'free' AND s.doctor_id IN ({_placeholders(doctor_ids)}) "
+        "AND s.start_time >= ? AND s.start_time < ? "
+        "ORDER BY d.id, s.start_time",
+        (*doctor_ids, start, end),
+    ).fetchall()
+
+
+def nearest_free_slots(
+    conn: sqlite3.Connection, doctor_ids: Sequence[int], target: str, not_before: str, limit: int
+) -> list[Row]:
+    """The `limit` free slots closest in time to `target` (before or after it),
+    never starting before `not_before`."""
+    return conn.execute(
+        SLOT_SELECT
+        + f"WHERE s.status = 'free' AND s.doctor_id IN ({_placeholders(doctor_ids)}) "
+        "AND s.start_time >= ? "
+        "ORDER BY ABS(julianday(s.start_time) - julianday(?)), s.start_time "
+        "LIMIT ?",
+        (*doctor_ids, not_before, target, limit),
+    ).fetchall()
+
+
+def find_slot(conn: sqlite3.Connection, doctor_id: int, start_time: str) -> Optional[Row]:
+    return conn.execute(
+        SLOT_SELECT + "WHERE s.doctor_id = ? AND s.start_time = ?", (doctor_id, start_time)
+    ).fetchone()
+
+
+def patient_booking_at(conn: sqlite3.Connection, patient_id: int, start_time: str) -> Optional[Row]:
+    """The patient's appointment (with any doctor) starting at this time, if there is one."""
+    return conn.execute(
+        SLOT_SELECT + "WHERE s.patient_id = ? AND s.start_time = ? AND s.status = 'booked'",
+        (patient_id, start_time),
+    ).fetchone()
+
+
+def claim_slot(conn: sqlite3.Connection, slot_id: int, patient_id: int) -> bool:
+    """Book the slot only if it is still free. Returns False if someone else got it first.
+    The check and the update are one statement, so two bookings can never both succeed."""
+    cur = conn.execute(
+        "UPDATE schedule SET status = 'booked', patient_id = ?, updated_at = ? "
+        "WHERE id = ? AND status = 'free'",
+        (patient_id, utc_now_iso(), slot_id),
+    )
+    return cur.rowcount == 1
+
+
+# ---------- Patients ----------
+
+def get_patient_by_phone(conn: sqlite3.Connection, phone: str) -> Optional[Row]:
+    return conn.execute(
+        "SELECT id, full_name, phone, created_at FROM patients WHERE phone = ?", (phone,)
+    ).fetchone()
+
+
+def create_patient(conn: sqlite3.Connection, full_name: str, phone: str) -> int:
+    cur = conn.execute(
+        "INSERT INTO patients (full_name, phone, created_at) VALUES (?, ?, ?)",
+        (full_name, phone, utc_now_iso()),
+    )
+    return cur.lastrowid
+
+
+# ---------- Action log ----------
+
+def insert_action_log(
+    conn: sqlite3.Connection,
+    *,
+    interaction_id: Optional[int],
+    action_type: str,
+    status: str,
+    params_json: str,
+    result_json: str,
+    duration_ms: int,
+) -> int:
+    cur = conn.execute(
+        "INSERT INTO action_log (interaction_id, action_type, status, params_json, result_json,"
+        " duration_ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (interaction_id, action_type, status, params_json, result_json, duration_ms,
+         utc_now_iso()),
+    )
+    return cur.lastrowid

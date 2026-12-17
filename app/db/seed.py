@@ -9,13 +9,14 @@ Dates are relative to today, so the demo data is never out of date.
 
 import random
 import sqlite3
+from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
 from app.clock import SLOT_FORMAT, today_local, utc_now_iso
 from app.config import settings
 from app.db.database import connect, init_db
 
-DAYS_BACK = 7        # past days too, so "that appointment already happened" can be shown
+DAYS_BACK = 7        # past days too, so the clinic has a history (and "that's in the past" can be shown)
 DAYS_AHEAD = 14
 FILLER_BOOKED_SHARE = 0.3  # share of the remaining slots taken by other patients
 WORK_DAYS = {6, 0, 1, 2, 3}  # Sunday to Thursday (Python: Monday = 0 ... Sunday = 6)
@@ -32,7 +33,6 @@ DOCTORS = [
 DEMO_PATIENTS = [
     ("Dana Levi", "0501111111"),
     ("Yossi Ben-David", "0502222222"),
-    ("Rina Katz", "0503333333"),
 ]
 
 FILLER_PATIENTS = [
@@ -43,6 +43,14 @@ FILLER_PATIENTS = [
     ("Eitan Biton", "0544000005"),
     ("Michal Avraham", "0544000006"),
 ]
+
+
+@dataclass
+class DemoDates:
+    """The days the demo scenarios were placed on (they move with today's date)."""
+    next_day: date       # Dana's appointment
+    second_day: date     # Yossi's two appointments
+    last_past_day: date  # the most recent working day that has passed
 
 
 def working_days(start: date, end: date) -> list[date]:
@@ -118,7 +126,7 @@ def book_fillers(conn: sqlite3.Connection, filler_ids: list[int]) -> int:
     return len(chosen)
 
 
-def seed() -> None:
+def seed(verbose: bool = True) -> DemoDates:
     db_file = settings.db_path
     if db_file.exists():
         db_file.unlink()
@@ -143,28 +151,28 @@ def seed() -> None:
             book(conn, doctor["Dr. Noa Cohen"], next_day, time(10, 0), demo["0501111111"])
             book(conn, doctor["Dr. Noa Cohen"], second_day, time(9, 0), demo["0502222222"])
             book(conn, doctor["Dr. Daniel Peretz"], second_day, time(15, 0), demo["0502222222"])
-            book(conn, doctor["Dr. Avi Levi"], last_past_day, time(13, 0), demo["0503333333"])
 
             filler_count = book_fillers(conn, list(fillers.values()))
     finally:
         conn.close()
 
-    print(f"Database created: {db_file}")
-    print(f"  {len(DOCTORS)} doctors, {slot_count} slots over {len(days)} working days "
-          f"({days[0]} to {days[-1]}), {filler_count} filler bookings")
-    print_demo_guide(next_day, second_day, last_past_day)
+    if verbose:
+        print(f"Database created: {db_file}")
+        print(f"  {len(DOCTORS)} doctors, {slot_count} slots over {len(days)} working days "
+              f"({days[0]} to {days[-1]}), {filler_count} filler bookings")
+        print_demo_guide(next_day, second_day)
+    return DemoDates(next_day, second_day, last_past_day)
 
 
-def print_demo_guide(next_day: date, second_day: date, last_past_day: date) -> None:
+def print_demo_guide(next_day: date, second_day: date) -> None:
     fmt = "%a %d/%m"
     print("\nDemo scenarios:")
     print(f"  Dana Levi 0501111111: Dr. Noa Cohen, {next_day:{fmt}} 10:00"
-          " -> reschedule / cancel; also 'book Dr. Cohen at that time' = slot taken")
-    print(f"  Yossi Ben-David 0502222222: two appointments on {second_day:{fmt}}"
-          " (Dr. Cohen 09:00, Dr. Peretz 15:00) -> 'which one?'")
-    print(f"  Rina Katz 0503333333: Dr. Avi Levi, {last_past_day:{fmt}} 13:00"
-          " (in the past) -> can't cancel")
-    print("  Any other phone number -> appointment not found")
+          " -> anyone booking Dr. Cohen at that time gets 'slot taken' + 3 alternatives")
+    print(f"  Yossi Ben-David 0502222222: Dr. Cohen 09:00 and Dr. Peretz 15:00 on"
+          f" {second_day:{fmt}} -> booking him another doctor at 09:00 = 'already booked'")
+    print("  A past date -> refused; a Friday/Saturday -> no slots, nearest ones offered")
+    print("  A new phone number -> the patient is registered while booking")
 
 
 if __name__ == "__main__":
