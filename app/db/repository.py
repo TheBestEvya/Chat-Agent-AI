@@ -24,6 +24,13 @@ def _placeholders(values: Sequence) -> str:
     return ", ".join("?" for _ in values)
 
 
+def _inserted_id(cur: sqlite3.Cursor) -> int:
+    """The id of the row the cursor just inserted (always set after an INSERT)."""
+    if cur.lastrowid is None:
+        raise RuntimeError("INSERT did not return a row id")
+    return cur.lastrowid
+
+
 # ---------- Doctors ----------
 
 def list_doctors(conn: sqlite3.Connection) -> list[Row]:
@@ -124,7 +131,21 @@ def create_patient(conn: sqlite3.Connection, full_name: str, phone: str) -> int:
         "INSERT INTO patients (full_name, phone, created_at) VALUES (?, ?, ?)",
         (full_name, phone, utc_now_iso()),
     )
-    return cur.lastrowid
+    return _inserted_id(cur)
+
+
+# ---------- Interactions (one row per chat message) ----------
+
+def create_interaction(conn: sqlite3.Connection, session_id: str, message: str) -> int:
+    cur = conn.execute(
+        "INSERT INTO interactions (session_id, message, created_at) VALUES (?, ?, ?)",
+        (session_id, message, utc_now_iso()),
+    )
+    return _inserted_id(cur)
+
+
+def set_interaction_reply(conn: sqlite3.Connection, interaction_id: int, reply: str) -> None:
+    conn.execute("UPDATE interactions SET reply = ? WHERE id = ?", (reply, interaction_id))
 
 
 # ---------- Action log ----------
@@ -145,4 +166,4 @@ def insert_action_log(
         (interaction_id, action_type, status, params_json, result_json, duration_ms,
          utc_now_iso()),
     )
-    return cur.lastrowid
+    return _inserted_id(cur)

@@ -16,6 +16,7 @@ class Settings(BaseSettings):
 
     anthropic_api_key: Optional[SecretStr] = None
     model_name: str = "claude-opus-5-5"
+    model_effort: str = "medium"  # low | medium | high: more effort = more thinking, slower
     db_path: Path = Path("data/clinic.db")
     clinic_timezone: str = "Asia/Jerusalem"
     slot_minutes: int = 30

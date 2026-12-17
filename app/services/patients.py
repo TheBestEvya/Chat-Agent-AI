@@ -25,4 +25,6 @@ def find_or_create(conn: sqlite3.Connection, full_name: str, phone: str) -> sqli
     if patient is None:
         repo.create_patient(conn, full_name, phone)
         patient = repo.get_patient_by_phone(conn, phone)
+        if patient is None:
+            raise RuntimeError(f"Patient {phone} was created but can't be read back")
     return patient

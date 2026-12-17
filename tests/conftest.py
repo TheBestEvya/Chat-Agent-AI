@@ -1,7 +1,6 @@
 """Every test gets its own freshly seeded database in a temp folder; the real one is never touched."""
 
 from datetime import date
-from typing import Optional
 
 import pytest
 
@@ -29,11 +28,12 @@ def count(table: str) -> int:
     return query(f"SELECT COUNT(*) AS n FROM {table}")[0]["n"]
 
 
-def slot(doctor: str, start_time: str) -> Optional[dict]:
+def slot(doctor: str, start_time: str) -> dict:
     rows = query(
         "SELECT s.* FROM schedule s JOIN doctors d ON d.id = s.doctor_id "
         "WHERE d.full_name = ? AND s.start_time = ?", doctor, start_time)
-    return rows[0] if rows else None
+    assert rows, f"test setup: {doctor} has no slot at {start_time}"
+    return rows[0]
 
 
 def first_free_time(doctor: str, day: date) -> str:

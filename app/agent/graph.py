@@ -1,0 +1,134 @@
+"""The agent: a small LangGraph loop between the model and the tools.
+
+    START -> agent --(asked for tools?)--> tools -> agent -> ... -> END
+                   \\--(plain answer)----------------------------> END
+
+- agent node: sends the system prompt + the conversation to the model. The model either
+  answers in words or asks for one or more tool calls.
+- tools node: runs each requested tool and adds its result to the conversation.
+- The checkpointer stores each conversation under its session id (thread_id), so the next
+  message in the same chat continues where it stopped.
+"""
+
+import json
+import logging
+from functools import lru_cache
+from typing import Optional
+
+from langchain_anthropic import ChatAnthropic
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolCall, ToolMessage
+from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.memory import MemorySaver
+from langgraph.errors import GraphRecursionError
+from langgraph.graph import END, START, MessagesState, StateGraph
+
+from app.agent.prompts import build_system_prompt
+from app.agent.tools import TOOLS
+from app.clock import now_local
+from app.config import settings
+from app.db import repository as repo
+from app.db.database import transaction
+
+logger = logging.getLogger(__name__)
+
+TOOLS_BY_NAME = {tool.name: tool for tool in TOOLS}
+
+# Each step (model call or tools run) counts as one; this caps a runaway tool loop.
+MAX_STEPS = 16
+
+FALLBACK_REPLY = ("Sorry, I couldn't finish that request. Please try again, "
+                  "or call the clinic.")
+
+
+def make_model() -> ChatAnthropic:
+    if settings.anthropic_api_key is None:
+        raise RuntimeError("ANTHROPIC_API_KEY is not set: add it to the .env file.")
+    # Parameter names are the ones the type checker knows (model_name = model,
+    # max_tokens_to_sample = max_tokens); timeout and stop are passed only to satisfy it.
+    return ChatAnthropic(
+        model_name=settings.model_name,
+        api_key=settings.anthropic_api_key,
+        max_tokens_to_sample=16000,
+        timeout=None,  # the SDK's default request timeout
+        stop=None,
+        # Thinking is always on for this model; effort sets how much it thinks per turn.
+        output_config={"effort": settings.model_effort},
+    )
+
+
+def build_graph(model: BaseChatModel, checkpointer: Optional[BaseCheckpointSaver] = None):
+    model_with_tools = model.bind_tools(TOOLS)
+
+    def agent(state: MessagesState) -> dict:
+        system = SystemMessage(build_system_prompt(now_local(), _doctors()))
+        response = model_with_tools.invoke([system, *state["messages"]])
+        return {"messages": [response]}
+
+    def tools(state: MessagesState) -> dict:
+        results = []
+        for call in _requested_tool_calls(state):
+            output = _run_tool(call["name"], call["args"])
+            results.append(ToolMessage(
+                content=json.dumps(output, ensure_ascii=False),
+                tool_call_id=call["id"], name=call["name"]))
+        return {"messages": results}
+
+    def next_step(state: MessagesState) -> str:
+        return "tools" if _requested_tool_calls(state) else END
+
+    graph = StateGraph(MessagesState)
+    graph.add_node("agent", agent)
+    graph.add_node("tools", tools)
+    graph.add_edge(START, "agent")
+    graph.add_conditional_edges("agent", next_step, ["tools", END])  # where next_step may go
+    graph.add_edge("tools", "agent")
+    return graph.compile(checkpointer=checkpointer or MemorySaver())
+
+
+class ClinicAgent:
+    """One graph for the whole app; conversations are kept apart by session id."""
+
+    def __init__(self, model: BaseChatModel, checkpointer: Optional[BaseCheckpointSaver] = None):
+        self.graph = build_graph(model, checkpointer)
+
+    def reply(self, session_id: str, message: str) -> str:
+        config: RunnableConfig = {"configurable": {"thread_id": session_id},
+                                  "recursion_limit": MAX_STEPS}
+        try:
+            state = self.graph.invoke({"messages": [HumanMessage(message)]}, config)
+        except GraphRecursionError:
+            logger.warning("Session %s hit the step limit", session_id)
+            return FALLBACK_REPLY
+        return state["messages"][-1].text or FALLBACK_REPLY
+
+
+@lru_cache(maxsize=1)
+def get_agent() -> ClinicAgent:
+    """The app's agent, created on first use (so the app starts even without an API key)."""
+    return ClinicAgent(make_model())
+
+
+def _requested_tool_calls(state: MessagesState) -> list[ToolCall]:
+    """The tool calls in the model's latest reply (none if the last message isn't the model's)."""
+    last = state["messages"][-1]
+    return last.tool_calls if isinstance(last, AIMessage) else []
+
+
+def _run_tool(name: str, args: dict) -> dict:
+    tool = TOOLS_BY_NAME.get(name)
+    if tool is None:
+        return {"ok": False, "status": "error", "reason": "unknown_tool",
+                "message": f"There is no tool called {name}."}
+    try:
+        return tool.invoke(args)
+    except Exception as exc:  # arguments that don't match the tool's schema
+        logger.warning("Bad arguments for %s: %s", name, exc)
+        return {"ok": False, "status": "error", "reason": "invalid_arguments",
+                "message": f"The arguments didn't match the tool: {exc}"}
+
+
+def _doctors() -> list[tuple[str, str]]:
+    with transaction() as conn:
+        return [(d["full_name"], d["specialty"]) for d in repo.list_doctors(conn)]
