@@ -1,12 +1,17 @@
 """App settings, read from environment variables and the .env file."""
 
 from pathlib import Path
-from typing import Optional
 
-from pydantic import SecretStr, field_validator
+from dotenv import load_dotenv
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# Also put .env into the process environment: each LangChain provider reads its own API key
+# variable from there (ANTHROPIC_API_KEY, OPENAI_API_KEY, GOOGLE_API_KEY, ...).
+# Variables already set in the shell win over the file.
+load_dotenv(BASE_DIR / ".env")
 
 
 class Settings(BaseSettings):
@@ -14,9 +19,11 @@ class Settings(BaseSettings):
         env_file=BASE_DIR / ".env", env_file_encoding="utf-8", extra="ignore"
     )
 
-    anthropic_api_key: Optional[SecretStr] = None
+    # Which LLM answers the chat: any provider LangChain's init_chat_model knows
+    # (anthropic, openai, google_genai, mistralai, ollama, ...) with that provider's model name.
+    model_provider: str = "anthropic"
     model_name: str = "claude-opus-5-5"
-    model_effort: str = "medium"  # low | medium | high: more effort = more thinking, slower
+    model_effort: str = "medium"  # Anthropic only: low | medium | high (more = more thinking)
     db_path: Path = Path("data/clinic.db")
     clinic_timezone: str = "Asia/Jerusalem"
     slot_minutes: int = 30

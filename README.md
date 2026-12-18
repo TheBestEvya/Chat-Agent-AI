@@ -19,8 +19,17 @@ python -m app.db.seed            # creates data/clinic.db with demo data
 uvicorn app.main:app --reload
 ```
 
-Then open the API docs at http://localhost:8000/docs and try `POST /api/chat`
-(leave `session_id` empty for a new conversation, send it back to continue one).
+Then open http://localhost:8000 and put the two pages side by side:
+
+- **Patient chat** (`/chat.html`): talk to the agent in Hebrew or English.
+- **Admin dashboard** (`/admin.html`): metrics and every action the agent took, refreshed every
+  30 seconds. Click a row to see the patient's message, the agent's reply and the raw tool
+  input/output.
+- **Schedule** (`/schedule.html`): every doctor's slots for a day, who is booked and what is
+  free, filterable by doctor and status. A booking or move made in the chat shows up here.
+
+The API docs are at http://localhost:8000/docs (`POST /api/chat`: leave `session_id` empty for
+a new conversation, send it back to continue one).
 
 Other ways to try it:
 
@@ -28,6 +37,47 @@ Other ways to try it:
 python -m scripts.chat           # chat with the agent in the terminal (uses the API key)
 python -m scripts.try_one        # one tool call by hand, no LLM, no key needed
 python -m scripts.try_tools      # nine tool scenarios by hand, no LLM, no key needed
+```
+
+### Switching the AI provider
+
+The model is chosen in `.env`, through LangChain's `init_chat_model`, so any provider LangChain
+supports works without code changes:
+
+```bash
+pip install langchain-openai     # that provider's LangChain package
+```
+```ini
+MODEL_PROVIDER=openai
+MODEL_NAME=gpt-5
+OPENAI_API_KEY=...
+```
+
+The default is Claude (`MODEL_PROVIDER=anthropic`). Provider-specific settings, such as
+Claude's `MODEL_EFFORT` and output token limit, or Gemini's key in `GOOGLE_AI_KEY`, live in `PROVIDER_OPTIONS` in
+`app/agent/graph.py`; other providers run with LangChain's defaults.
+
+### Dashboard metrics
+
+| Metric | Definition |
+|---|---|
+| Requests | patient messages received (`interactions` rows) |
+| Completed actions | tool calls with status `success` |
+| Failures | tool calls with status `failed` (a clinic rule said no) or `error` (a crash) |
+| Waiting on patient | tool calls with status `needs_info` (a detail was missing or invalid) |
+
+Every tool call is counted, including the `check_availability` lookup. The rows are written by
+code around each tool, never by the model.
+
+### Frontend
+
+The pages are plain HTML + TypeScript (no framework). The compiled JavaScript in `static/js/` is
+committed, so the app runs with Python alone. To change the pages, edit `frontend/src/*.ts` and
+rebuild (Node 18+):
+
+```bash
+npm install
+npm run build        # or: npm run watch
 ```
 
 Run the tests (each test uses its own temporary database; the agent tests use a scripted
@@ -44,8 +94,9 @@ app/
   main.py                  FastAPI app
   config.py                settings from .env
   clock.py                 time zone and time format helpers
-  models.py                Patient, Doctor, ScheduleSlot
-  api/routes.py            HTTP endpoints: /api/chat, /api/health
+  models.py                Patient, Doctor, ScheduleSlot, ScheduleEntry, Stats, ActivityRow
+  api/routes.py            HTTP endpoints: /api/chat, /api/stats, /api/activity, /api/schedule,
+                           /api/doctors, /api/health
   agent/graph.py           the LangGraph loop: agent node <-> tools node, memory per session
   agent/prompts.py         system prompt (rules, doctors, today's date)
   agent/conversation.py    one message end to end: record it, run the agent, record the reply
@@ -54,10 +105,13 @@ app/
   services/patients.py     phone number rules, find or register a patient
   services/results.py      the result shape every action returns
   services/action_log.py   logs every action call (written by code, not the model)
+  services/dashboard.py    what the admin pages show: metrics, activity, doctors, schedule
   db/schema.sql            tables
   db/database.py           connection, transactions, table creation
   db/repository.py         all SQL queries
   db/seed.py               demo data
+frontend/src/              TypeScript: chat.ts, admin.ts, schedule.ts, api.ts, types.ts (mirrors models.py)
+static/                    the pages FastAPI serves: index, chat, admin, schedule, style.css, js/ (built)
 scripts/                   try the tools or chat with the agent from the terminal
 tests/                     business rules, logging, graph wiring; no LLM needed
 ```

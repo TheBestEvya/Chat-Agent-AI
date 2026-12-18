@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Clinic admin</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="admin-page">
+  <header class="topbar">
+    <a href="./" class="brand">Clinic</a>
+    <nav class="nav">
+      <a href="admin.html" class="active">Dashboard</a>
+      <a href="schedule.html">Schedule</a>
+    </nav>
+    <span id="last-updated" class="muted small">Loading…</span>
+  </header>
+
+  <main class="admin">
+    <div id="error-banner" class="error-banner" hidden></div>
+
+    <section class="stats">
+      <div class="stat">
+        <span class="stat-label">Requests</span>
+        <span id="stat-requests" class="stat-value">–</span>
+        <span class="stat-hint">patient messages</span>
+      </div>
+      <div class="stat success">
+        <span class="stat-label">Completed actions</span>
+        <span id="stat-completed" class="stat-value">–</span>
+        <span class="stat-hint">status: success</span>
+      </div>
+      <div class="stat failed">
+        <span class="stat-label">Failures</span>
+        <span id="stat-failed" class="stat-value">–</span>
+        <span class="stat-hint">status: failed or error</span>
+      </div>
+      <div class="stat needs-info">
+        <span class="stat-label">Waiting on patient</span>
+        <span id="stat-needs-info" class="stat-value">–</span>
+        <span class="stat-hint">status: needs info</span>
+      </div>
+    </section>
+
+    <section class="activity-section">
+      <h2>Activity <span class="muted small">newest first · click a row for details</span></h2>
+      <table class="activity-table">
+        <thead>
+          <tr>
+            <th>Time</th>
+            <th>Action</th>
+            <th>Status</th>
+            <th>Details</th>
+            <th>Patient's request</th>
+          </tr>
+        </thead>
+        <tbody id="activity-body"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <script type="module" src="js/admin.js"></script>
+</body>
+</html>

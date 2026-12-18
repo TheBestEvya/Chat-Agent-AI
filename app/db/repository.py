@@ -148,6 +148,50 @@ def set_interaction_reply(conn: sqlite3.Connection, interaction_id: int, reply: 
     conn.execute("UPDATE interactions SET reply = ? WHERE id = ?", (reply, interaction_id))
 
 
+# ---------- Dashboard ----------
+
+def dashboard_counts(conn: sqlite3.Connection) -> Row:
+    return conn.execute("""
+        SELECT
+            (SELECT COUNT(*) FROM interactions)                                  AS requests,
+            (SELECT COUNT(*) FROM action_log WHERE status = 'success')           AS completed,
+            (SELECT COUNT(*) FROM action_log WHERE status IN ('failed','error')) AS failed,
+            (SELECT COUNT(*) FROM action_log WHERE status = 'needs_info')        AS needs_info
+    """).fetchone()
+
+
+def recent_actions(conn: sqlite3.Connection, limit: int) -> list[Row]:
+    """Newest actions first, each with the message that caused it (if it came from a chat)."""
+    return conn.execute("""
+        SELECT a.id, a.created_at, a.action_type, a.status, a.params_json, a.result_json,
+               a.duration_ms, i.message AS request, i.reply
+        FROM action_log a LEFT JOIN interactions i ON i.id = a.interaction_id
+        ORDER BY a.id DESC
+        LIMIT ?
+    """, (limit,)).fetchall()
+
+
+def list_schedule(
+    conn: sqlite3.Connection,
+    day: Optional[str] = None,
+    doctor_id: Optional[int] = None,
+    status: Optional[str] = None,
+) -> list[Row]:
+    """Slots with their doctor and patient, by time then doctor. Each filter is optional."""
+    return conn.execute("""
+        SELECT s.id, s.start_time, s.end_time, s.status,
+               d.id AS doctor_id, d.full_name AS doctor, d.specialty,
+               p.full_name AS patient_name, p.phone AS patient_phone
+        FROM schedule s
+        JOIN doctors d ON d.id = s.doctor_id
+        LEFT JOIN patients p ON p.id = s.patient_id
+        WHERE (:day IS NULL OR date(s.start_time) = :day)
+          AND (:doctor_id IS NULL OR s.doctor_id = :doctor_id)
+          AND (:status IS NULL OR s.status = :status)
+        ORDER BY s.start_time, d.full_name
+    """, {"day": day, "doctor_id": doctor_id, "status": status}).fetchall()
+
+
 # ---------- Action log ----------
 
 def insert_action_log(

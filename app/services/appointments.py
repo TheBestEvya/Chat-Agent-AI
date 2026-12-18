@@ -63,6 +63,9 @@ def schedule_appointment(
             start_time=start_time)
         if len(name) < 2:
             raise NeedsInfo("invalid_name", "Ask for the patient's full name.")
+        if len(name.split()) < 2:
+            raise NeedsInfo("missing_last_name",
+                            "Ask the patient for their last name too (first and last name).")
         normalized_phone = _valid_phone(phone_text)
         slot_time = _future_slot_time(start_text, field="start_time")
 

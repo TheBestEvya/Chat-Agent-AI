@@ -120,6 +120,15 @@ def test_schedule_missing_details_asks_for_them(demo):
     assert result["missing_fields"] == ["phone", "start_time"]
 
 
+def test_schedule_first_name_only_asks_for_the_last_name(demo):
+    start = first_free_time(COHEN, demo.next_day)
+    result = schedule_appointment("Noam", "0507777777", "Cohen", start)
+
+    assert (result["status"], result["reason"]) == ("needs_info", "missing_last_name")
+    assert slot(COHEN, start)["status"] == "free"  # nothing was booked
+    assert not query("SELECT id FROM patients WHERE phone = '0507777777'")  # nor registered
+
+
 def test_schedule_invalid_phone_asks_again(demo):
     start = first_free_time(COHEN, demo.next_day)
     result = schedule_appointment("Noam Test", "12345", "Cohen", start)

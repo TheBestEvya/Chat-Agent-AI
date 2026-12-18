@@ -12,10 +12,11 @@
 
 import json
 import logging
+import os
 from functools import lru_cache
 from typing import Optional
 
-from langchain_anthropic import ChatAnthropic
+from langchain.chat_models import init_chat_model
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolCall, ToolMessage
 from langchain_core.runnables import RunnableConfig
@@ -42,20 +43,38 @@ FALLBACK_REPLY = ("Sorry, I couldn't finish that request. Please try again, "
                   "or call the clinic.")
 
 
-def make_model() -> ChatAnthropic:
-    if settings.anthropic_api_key is None:
-        raise RuntimeError("ANTHROPIC_API_KEY is not set: add it to the .env file.")
-    # Parameter names are the ones the type checker knows (model_name = model,
-    # max_tokens_to_sample = max_tokens); timeout and stop are passed only to satisfy it.
-    return ChatAnthropic(
-        model_name=settings.model_name,
-        api_key=settings.anthropic_api_key,
-        max_tokens_to_sample=16000,
-        timeout=None,  # the SDK's default request timeout
-        stop=None,
-        # Thinking is always on for this model; effort sets how much it thinks per turn.
-        output_config={"effort": settings.model_effort},
-    )
+# Settings that only some providers understand. A provider not listed here runs with
+# LangChain's defaults for it.
+PROVIDER_OPTIONS = {
+    "anthropic": lambda: {
+        "max_tokens": 16000,
+        # Thinking is always on for current Claude models; effort sets how much they think.
+        "output_config": {"effort": settings.model_effort},
+    },
+    # Gemini: our .env names the key GOOGLE_AI_KEY (LangChain would look for GOOGLE_API_KEY).
+    "google_genai": lambda: _key_from("GOOGLE_AI_KEY"),
+}
+
+
+def _key_from(variable: str) -> dict[str, str]:
+    """Pass the key in this variable, if set; otherwise the provider looks for its own."""
+    key = os.environ.get(variable)
+    return {"api_key": key} if key else {}
+
+
+def make_model() -> BaseChatModel:
+    """The chat model named by MODEL_PROVIDER and MODEL_NAME in .env.
+
+    Switching provider means changing those two lines, setting that provider's API key
+    variable, and installing its LangChain package (e.g. pip install langchain-openai).
+    The graph, the tools and the prompt don't change.
+    """
+    provider = settings.model_provider
+    options = PROVIDER_OPTIONS.get(provider, lambda: {})()
+    try:
+        return init_chat_model(settings.model_name, model_provider=provider, **options)
+    except ImportError as error:
+        raise RuntimeError(f"MODEL_PROVIDER={provider} needs its LangChain package: {error}") from error
 
 
 def build_graph(model: BaseChatModel, checkpointer: Optional[BaseCheckpointSaver] = None):

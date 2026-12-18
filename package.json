@@ -1,0 +1,12 @@
+{
+  "name": "clinic-agent-frontend",
+  "private": true,
+  "description": "Chat page and admin dashboard. Compiles frontend/src/*.ts to static/js/*.js",
+  "scripts": {
+    "build": "tsc",
+    "watch": "tsc --watch"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.0"
+  }
+}

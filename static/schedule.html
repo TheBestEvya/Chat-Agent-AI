@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Clinic schedule</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="admin-page">
+  <header class="topbar">
+    <a href="./" class="brand">Clinic</a>
+    <nav class="nav">
+      <a href="admin.html">Dashboard</a>
+      <a href="schedule.html" class="active">Schedule</a>
+    </nav>
+    <span id="schedule-summary" class="muted small">Loading…</span>
+  </header>
+
+  <main class="admin">
+    <div id="error-banner" class="error-banner" hidden></div>
+
+    <section class="filters">
+      <button id="prev-day" type="button" class="secondary" title="Previous day">‹</button>
+      <input id="filter-date" type="date" aria-label="Day">
+      <button id="next-day" type="button" class="secondary" title="Next day">›</button>
+      <button id="today" type="button" class="secondary">Today</button>
+      <select id="filter-doctor" aria-label="Doctor">
+        <option value="">All doctors</option>
+      </select>
+      <select id="filter-status" aria-label="Status">
+        <option value="">Free and booked</option>
+        <option value="booked">Booked only</option>
+        <option value="free">Free only</option>
+      </select>
+    </section>
+
+    <table class="activity-table schedule-table">
+      <thead>
+        <tr>
+          <th>Time</th>
+          <th>Doctor</th>
+          <th>Status</th>
+          <th>Patient</th>
+          <th>Phone</th>
+        </tr>
+      </thead>
+      <tbody id="schedule-body"></tbody>
+    </table>
+  </main>
+
+  <script type="module" src="js/schedule.js"></script>
+</body>
+</html>

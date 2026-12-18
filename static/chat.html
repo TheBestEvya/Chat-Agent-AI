@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Clinic chat</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="chat-page">
+  <header class="topbar">
+    <a href="./" class="brand">Clinic</a>
+    <span class="muted">Patient chat</span>
+    <button id="new-chat" type="button" class="secondary">New conversation</button>
+  </header>
+
+  <main class="chat">
+    <div id="messages" class="messages" aria-live="polite"></div>
+    <form id="chat-form" class="composer">
+      <textarea id="message-input" rows="2" dir="auto" maxlength="2000"
+                placeholder="Type a message… (Enter to send, Shift+Enter for a new line)"></textarea>
+      <button id="send-button" type="submit">Send</button>
+    </form>
+  </main>
+
+  <script type="module" src="js/chat.js"></script>
+</body>
+</html>
