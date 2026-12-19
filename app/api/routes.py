@@ -57,7 +57,7 @@ def stats() -> Stats:
 
 @router.get("/activity")
 def activity(limit: int = Query(default=50, ge=1, le=500)) -> list[ActivityRow]:
-    """The newest actions first, each with the patient message that caused it."""
+    """The newest patient messages first, each with the actions the agent ran for it."""
     return dashboard.get_activity(limit)
 
 

@@ -13,6 +13,8 @@
 import json
 import logging
 import os
+import re
+from dataclasses import dataclass
 from functools import lru_cache
 from typing import Optional
 
@@ -25,8 +27,9 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.errors import GraphRecursionError
 from langgraph.graph import END, START, MessagesState, StateGraph
 
-from app.agent.prompts import build_system_prompt
+from app.agent.prompts import build_system_prompt, stamp_message
 from app.agent.tools import TOOLS
+from app.agent.usage import TurnUsage, usage_of_turn
 from app.clock import now_local
 from app.config import settings
 from app.db import repository as repo
@@ -39,6 +42,9 @@ TOOLS_BY_NAME = {tool.name: tool for tool in TOOLS}
 # Each step (model call or tools run) counts as one; this caps a runaway tool loop.
 MAX_STEPS = 16
 
+# Doctor names must reach the tools in English (the clinic's records are in English).
+HEBREW_LETTERS = re.compile(r"[\u0590-\u05FF]")
+
 FALLBACK_REPLY = ("Sorry, I couldn't finish that request. Please try again, "
                   "or call the clinic.")
 
@@ -50,6 +56,11 @@ PROVIDER_OPTIONS = {
         "max_tokens": 16000,
         # Thinking is always on for current Claude models; effort sets how much they think.
         "output_config": {"effort": settings.model_effort},
+        # Automatic prompt caching: the API caches everything up to the latest message and
+        # moves that point forward as the conversation grows. The next model call (the next
+        # tool step or the patient's next message) reads the tools, the system prompt and the
+        # conversation so far from the cache instead of paying full price for them.
+        "model_kwargs": {"cache_control": {"type": "ephemeral"}},
     },
     # Gemini: our .env names the key GOOGLE_AI_KEY (LangChain would look for GOOGLE_API_KEY).
     "google_genai": lambda: _key_from("GOOGLE_AI_KEY"),
@@ -81,7 +92,7 @@ def build_graph(model: BaseChatModel, checkpointer: Optional[BaseCheckpointSaver
     model_with_tools = model.bind_tools(TOOLS)
 
     def agent(state: MessagesState) -> dict:
-        system = SystemMessage(build_system_prompt(now_local(), _doctors()))
+        system = SystemMessage(build_system_prompt(_doctors()))
         response = model_with_tools.invoke([system, *state["messages"]])
         return {"messages": [response]}
 
@@ -106,27 +117,41 @@ def build_graph(model: BaseChatModel, checkpointer: Optional[BaseCheckpointSaver
     return graph.compile(checkpointer=checkpointer or MemorySaver())
 
 
+@dataclass
+class AgentReply:
+    text: str
+    usage: TurnUsage  # tokens and cost of every model call made for this message
+
+
 class ClinicAgent:
     """One graph for the whole app; conversations are kept apart by session id."""
 
-    def __init__(self, model: BaseChatModel, checkpointer: Optional[BaseCheckpointSaver] = None):
+    def __init__(self, model: BaseChatModel, checkpointer: Optional[BaseCheckpointSaver] = None,
+                 model_name: str = ""):
         self.graph = build_graph(model, checkpointer)
+        self.model_name = model_name  # to price the tokens (see app/agent/usage.py)
 
-    def reply(self, session_id: str, message: str) -> str:
+    def reply(self, session_id: str, message: str) -> AgentReply:
         config: RunnableConfig = {"configurable": {"thread_id": session_id},
                                   "recursion_limit": MAX_STEPS}
+        stamped = HumanMessage(stamp_message(message, now_local()))
         try:
-            state = self.graph.invoke({"messages": [HumanMessage(message)]}, config)
+            self.graph.invoke({"messages": [stamped]}, config)
+            text = None
         except GraphRecursionError:
             logger.warning("Session %s hit the step limit", session_id)
-            return FALLBACK_REPLY
-        return state["messages"][-1].text or FALLBACK_REPLY
+            text = FALLBACK_REPLY
+        # Read the saved conversation, not invoke's result, so a turn cut off by the step
+        # limit still reports the tokens it used.
+        messages = self.graph.get_state(config).values["messages"]
+        usage = usage_of_turn(messages, self.model_name)
+        return AgentReply(text or messages[-1].text or FALLBACK_REPLY, usage)
 
 
 @lru_cache(maxsize=1)
 def get_agent() -> ClinicAgent:
     """The app's agent, created on first use (so the app starts even without an API key)."""
-    return ClinicAgent(make_model())
+    return ClinicAgent(make_model(), model_name=settings.model_name)
 
 
 def _requested_tool_calls(state: MessagesState) -> list[ToolCall]:
@@ -140,6 +165,12 @@ def _run_tool(name: str, args: dict) -> dict:
     if tool is None:
         return {"ok": False, "status": "error", "reason": "unknown_tool",
                 "message": f"There is no tool called {name}."}
+    if HEBREW_LETTERS.search(str(args.get("doctor_name") or "")):
+        # Refused before the tool runs, so no action is logged: the model just retries in English.
+        logger.warning("%s got a Hebrew doctor_name: %r", name, args["doctor_name"])
+        return {"ok": False, "status": "error", "reason": "doctor_name_not_english",
+                "message": "Pass doctor_name in English, exactly as in the clinic's doctor "
+                           "list (e.g. \"Dr. Noa Cohen\"), and call the tool again."}
     try:
         return tool.invoke(args)
     except Exception as exc:  # arguments that don't match the tool's schema

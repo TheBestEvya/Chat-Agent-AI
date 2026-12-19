@@ -147,6 +147,8 @@ button.secondary { background: var(--surface); color: var(--text); border: 1px s
 .stat.success { border-top-color: var(--success); }
 .stat.failed { border-top-color: var(--failed); }
 .stat.needs-info { border-top-color: var(--needs-info); }
+.stat.cost { border-top-color: var(--muted); }
+.activity-table td.cost { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .stat-label { color: var(--muted); font-size: 0.9rem; }
 .stat-value { font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .stat-hint { color: var(--muted); font-size: 0.8rem; }
@@ -175,7 +177,14 @@ button.secondary { background: var(--surface); color: var(--text); border: 1px s
 .activity-table tr.activity:hover { background: #fafbfd; }
 .activity-table tr.new { animation: flash 2.5s ease-out; }
 @keyframes flash { from { background: var(--accent-soft); } to { background: transparent; } }
-.activity-table td.request { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.activity-table td.request { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.action-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; white-space: nowrap; }
+.action-item + .action-item { margin-top: 0.6rem; padding-top: 0.6rem; border-top: 1px dashed var(--border); }
+.tool-name { display: block; margin-top: 0.2rem; color: var(--muted); font-size: 0.75rem; }
+.tool-message { margin-top: 0.2rem; font-size: 0.82rem; max-width: 320px; }
+.action-line .reason { display: inline; margin-top: 0; }
+.detail-action-title { font-size: 0.85rem; margin: 0.9rem 0 0.4rem; }
+.session { margin-top: 0.5rem; font-family: ui-monospace, Consolas, monospace; }
 .activity-table td.empty { text-align: center; color: var(--muted); padding: 2rem; }
 
 .badge {
@@ -211,7 +220,7 @@ tr.details td { background: #fbfcfd; }
 
 @media (max-width: 720px) {
   .detail-grid { grid-template-columns: 1fr; }
-  .activity-table td.request { display: none; }
+  .activity-table tr.activity td:last-child { display: none; }  /* the reply column, not the details row */
   .activity-table th:last-child { display: none; }
 }
 

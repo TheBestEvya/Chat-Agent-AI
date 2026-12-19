@@ -156,7 +156,8 @@ def _valid_phone(text: str) -> str:
     normalized = patients.normalize_phone(text)
     if normalized is None:
         raise NeedsInfo("invalid_phone",
-                        "That phone number isn't valid; ask for it again (e.g. 050-1234567).")
+                        "That phone number isn't valid: it must be a 10-digit mobile number "
+                        "starting with 05 (e.g. 050-1234567). Ask for it again.")
     return normalized
 
 

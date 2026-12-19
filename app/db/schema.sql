@@ -42,7 +42,15 @@ CREATE TABLE IF NOT EXISTS interactions (
     session_id  TEXT NOT NULL,
     message     TEXT NOT NULL,             -- the original request
     reply       TEXT,                      -- the agent's answer (filled in when it is ready)
-    created_at  TEXT NOT NULL
+    created_at  TEXT NOT NULL,
+    -- What the model calls for this message used (filled in with the reply).
+    -- New columns must also go in database.ADDED_COLUMNS, so older databases get them.
+    model              TEXT,
+    input_tokens       INTEGER,            -- all input tokens, cached ones included
+    output_tokens      INTEGER,            -- thinking included
+    cache_read_tokens  INTEGER,
+    cache_write_tokens INTEGER,
+    cost_usd           REAL                -- NULL when the model has no price in app/agent/usage.py
 );
 
 -- One row per action the agent ran for a request, written by code, not by the model.

@@ -1,9 +1,11 @@
 // The clinic's admin dashboard: metrics + activity table, refreshed every 30 seconds
 // (and right away when the tab becomes visible again).
-// Click a row to see the patient's original message, the agent's reply and the raw JSON.
+// One row per patient message, every one of them, with the actions the agent ran for it.
+// Click a row to see the full message, the agent's reply and each action's raw JSON.
 import { getActivity, getStats } from "./api.js";
 import { byId, el } from "./dom.js";
 const REFRESH_MS = 30000;
+const COLUMNS = 6;
 const ACTION_LABELS = {
     check_availability: "Check availability",
     schedule_appointment: "Schedule",
@@ -27,6 +29,45 @@ function renderStats(stats) {
     byId("stat-completed").textContent = String(stats.completed_actions);
     byId("stat-failed").textContent = String(stats.failed_actions);
     byId("stat-needs-info").textContent = String(stats.needs_info_actions);
+    byId("stat-cost").textContent = formatCost(stats.cost_usd);
+    byId("stat-cost-hint").textContent =
+        `${formatTokens(stats.input_tokens)} in (${cachedPercent(stats.input_tokens, stats.cache_read_tokens)}` +
+            ` cached) · ${formatTokens(stats.output_tokens)} out`;
+}
+// Fractions of a cent matter here: one message on a small model costs well under $0.01.
+function formatCost(usd) {
+    if (usd === null)
+        return "—";
+    if (usd === 0)
+        return "$0";
+    return usd < 0.01 ? `$${usd.toFixed(4)}` : `$${usd.toFixed(3)}`;
+}
+function formatTokens(count) {
+    return count >= 1000 ? `${(count / 1000).toFixed(1)}k` : String(count);
+}
+function cachedPercent(input, cached) {
+    return input > 0 ? `${Math.round((cached / input) * 100)}%` : "0%";
+}
+// "$0.0123" over "4.1k in · 85% cached · 320 out".
+function costCell(usage) {
+    if (usage === null)
+        return el("td", { className: "muted", text: "—" });
+    return el("td", { className: "cost" }, el("div", { text: formatCost(usage.cost_usd) }), el("small", { className: "muted",
+        text: `${formatTokens(usage.input_tokens)} in · ` +
+            `${cachedPercent(usage.input_tokens, usage.cache_read_tokens)} cached · ` +
+            `${formatTokens(usage.output_tokens)} out` }));
+}
+function usageText(usage) {
+    const uncached = usage.input_tokens - usage.cache_read_tokens - usage.cache_write_tokens;
+    return [
+        `Model:               ${usage.model}`,
+        `Input tokens:        ${usage.input_tokens}`,
+        `  read from cache:   ${usage.cache_read_tokens}`,
+        `  written to cache:  ${usage.cache_write_tokens}`,
+        `  not cached:        ${uncached}`,
+        `Output tokens:       ${usage.output_tokens} (thinking included)`,
+        `Cost:                ${usage.cost_usd === null ? "unknown price for this model" : `$${usage.cost_usd.toFixed(5)}`}`,
+    ].join("\n");
 }
 // Day/month and 24-hour time, in the viewer's time zone (same style as the Details column).
 function formatTime(iso) {
@@ -34,13 +75,36 @@ function formatTime(iso) {
         day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
     });
 }
+function actionLabel(action) {
+    return ACTION_LABELS[action.action_type] ?? action.action_type;
+}
+// One block per action: "Schedule [Needs info] missing_fields", the tool's real name, and what
+// the tool answered (its message), so the row shows the outcome without opening it.
+function actionLine(action) {
+    const message = typeof action.result.message === "string" ? action.result.message : null;
+    return el("div", { className: "action-item" }, el("div", { className: "action-line" }, el("span", { className: "action-name", text: actionLabel(action) }), el("span", { className: `badge ${action.status}`, text: STATUS_LABELS[action.status] }), action.reason ? el("small", { className: "reason", text: action.reason }) : null), el("code", { className: "tool-name", text: action.action_type }), message ? el("div", { className: "tool-message", text: `→ ${message}`, dir: "auto" }) : null);
+}
+function block(title, text, className = "") {
+    return el("div", { className: "detail-block" }, el("h4", { text: title }), el("pre", { className, text, dir: "auto" }));
+}
 function detailsRow(row) {
-    const block = (title, text, className = "") => el("div", { className: "detail-block" }, el("h4", { text: title }), el("pre", { className, text, dir: "auto" }));
-    return el("tr", { className: "details" }, Object.assign(el("td", {}, el("div", { className: "detail-grid" }, block("Patient's request", row.request ?? "(not from a chat message)"), block("Agent's reply", row.reply ?? "(no reply recorded)"), block("Sent to the tool", JSON.stringify(row.params, null, 2), "json"), block(`Tool result · ${row.duration_ms} ms`, JSON.stringify(row.result, null, 2), "json"))), { colSpan: 5 }));
+    const actionBlocks = row.actions.flatMap((action, index) => [
+        el("h3", { className: "detail-action-title",
+            text: `Action ${index + 1}: ${action.action_type} · ${STATUS_LABELS[action.status]}` }),
+        el("div", { className: "detail-grid" }, block("Sent to the tool", JSON.stringify(action.params, null, 2), "json"), block(`Tool result · ${action.duration_ms} ms`, JSON.stringify(action.result, null, 2), "json")),
+    ]);
+    return el("tr", { className: "details" }, Object.assign(el("td", {}, el("div", { className: "detail-grid" }, block("Patient's request", row.request), block("Agent's reply", row.reply ?? "(no reply recorded)")), row.usage ? block("Model usage for this message", usageText(row.usage), "json") : null, el("p", { className: "muted small session", text: `Conversation ${row.session_id}` }), ...(actionBlocks.length > 0
+        ? actionBlocks
+        : [el("p", { className: "muted small", text: "The agent answered without running an action." })])), { colSpan: COLUMNS }));
 }
 function activityRow(row, isNew) {
-    const status = el("span", { className: `badge ${row.status}`, text: STATUS_LABELS[row.status] });
-    const tr = el("tr", { className: `activity${isNew ? " new" : ""}`, title: "Click for details" }, el("td", { text: formatTime(row.created_at) }), el("td", { text: ACTION_LABELS[row.action_type] ?? row.action_type }), el("td", {}, status, row.reason ? el("small", { className: "reason", text: row.reason }) : null), el("td", { text: row.details, dir: "auto" }), el("td", { className: "request", text: row.request ?? "—", dir: "auto" }));
+    const actions = row.actions.length > 0
+        ? row.actions.map(actionLine)
+        : [el("span", { className: "muted small", text: "No action" })];
+    const details = row.actions
+        .filter((action) => action.details && action.details !== "—")
+        .map((action) => el("div", { text: action.details, dir: "auto" }));
+    const tr = el("tr", { className: `activity${isNew ? " new" : ""}`, title: "Click for details" }, el("td", { text: formatTime(row.created_at) }), el("td", { className: "request", text: row.request, dir: "auto" }), el("td", {}, ...actions), el("td", {}, ...(details.length > 0 ? details : ["—"])), el("td", { className: "request", text: row.reply ?? "—", dir: "auto" }), costCell(row.usage));
     tr.addEventListener("click", () => {
         if (expanded.has(row.id))
             expanded.delete(row.id);
@@ -58,7 +122,7 @@ function renderActivity(rows) {
     lastSnapshot = snapshot;
     lastRows = rows;
     if (rows.length === 0) {
-        tableBody.replaceChildren(el("tr", {}, Object.assign(el("td", { className: "empty", text: "No actions yet. Send a message in the chat." }), { colSpan: 5 })));
+        tableBody.replaceChildren(el("tr", {}, Object.assign(el("td", { className: "empty", text: "No messages yet. Send one in the chat." }), { colSpan: COLUMNS })));
         knownIds = new Set();
         return;
     }

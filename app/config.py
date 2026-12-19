@@ -21,8 +21,8 @@ class Settings(BaseSettings):
 
     # Which LLM answers the chat: any provider LangChain's init_chat_model knows
     # (anthropic, openai, google_genai, mistralai, ollama, ...) with that provider's model name.
-    model_provider: str = "anthropic"
-    model_name: str = "claude-opus-5-5"
+    model_provider: str = "google_genai"
+    model_name: str = "gemini-3.5-flash-lite"
     model_effort: str = "medium"  # Anthropic only: low | medium | high (more = more thinking)
     db_path: Path = Path("data/clinic.db")
     clinic_timezone: str = "Asia/Jerusalem"

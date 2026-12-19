@@ -1,4 +1,4 @@
-"""The system prompt: who the agent is, what it may do, and the facts it needs every turn.
+"""The system prompt: who the agent is, what it may do, and the doctors it can book.
 
 Rules about WHAT is possible (free slots, valid phones, alternatives) live in the services, not
 here. The prompt covers how to talk to the patient and when to use which tool.
@@ -21,11 +21,22 @@ How to work:
   unless the tool result says "success".
 - To book you need the patient's full name, phone number, the doctor, and the date and time.
   To reschedule you need the phone number, the date of the current appointment, and the new
-  time. Ask for whatever is missing, all in one question. Never invent a name or phone number.
+  time. As soon as the patient asks to book or reschedule, call schedule_appointment or
+  re_schedule_request with the details you already have, even if some are missing: leave the
+  missing ones out and the tool tells you what to ask for (status "needs_info"). Never ask
+  for missing details without calling the tool first. Ask for everything missing in one
+  question. Never invent a name or phone number.
 - If the patient asks for a specialty rather than a doctor, check availability by specialty
   and offer the options.
+- Always pass doctor_name to the tools in English, exactly as it appears in the clinic's
+  doctor list below (e.g. "Dr. Noa Cohen"), even when the patient writes in Hebrew
+  (e.g. "ד"ר כהן" or "נועה כהן" -> "Dr. Noa Cohen"). Never pass Hebrew letters in doctor_name.
+- Each patient message starts with the clinic's local time when it was sent, in square
+  brackets, e.g. "[Clinic time: Sunday 2026-12-20 09:15]". The app adds it, not the patient:
+  never mention or repeat it.
 - Pass times to the tools as clinic local time, YYYY-MM-DDTHH:MM. Work out words like
-  "tomorrow" or "next Sunday" from today's date below. The clinic works Sunday to Thursday.
+  "tomorrow" or "next Sunday" from the clinic time on the patient's latest message. The clinic
+  works Sunday to Thursday.
 - When a tool refuses (status "failed" or "needs_info"), explain why in plain words and offer
   the alternatives it returned. Don't show patients JSON, reason codes or slot IDs.
 
@@ -38,11 +49,23 @@ Medical safety:
 """
 
 
-def build_system_prompt(now: datetime, doctors: Sequence[tuple[str, str]]) -> str:
-    """The fixed instructions, then today's facts (date first changes once a day)."""
+def build_system_prompt(doctors: Sequence[tuple[str, str]]) -> str:
+    """The instructions and the doctor list.
+
+    Nothing in it changes from turn to turn (the time goes on each patient message instead, see
+    stamp_message), so the API can cache the whole prompt: tools + system prompt + the
+    conversation so far are read from the prompt cache instead of being paid in full each call.
+    """
     doctor_lines = "\n".join(f"- {name} ({specialty})" for name, specialty in doctors)
-    return (
-        f"{INSTRUCTIONS}\n"
-        f"The clinic's doctors:\n{doctor_lines}\n\n"
-        f"Now, in clinic time (Asia/Jerusalem): {now:%A %Y-%m-%d %H:%M}.\n"
-    )
+    return f"{INSTRUCTIONS}\nThe clinic's doctors:\n{doctor_lines}\n"
+
+
+def stamp_message(message: str, now: datetime) -> str:
+    """The patient's message as the model sees it: the clinic time it arrived, then the text.
+
+    The model needs today's date to turn "tomorrow" into a date. Putting it on the message
+    (stored once in the conversation, never edited) keeps the system prompt and every earlier
+    message unchanged, so the cached prefix stays valid. A date in the system prompt would
+    change it whenever the date (or, to the minute, the time) moved on.
+    """
+    return f"[Clinic time: {now:%A %Y-%m-%d %H:%M}]\n{message}"

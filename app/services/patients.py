@@ -6,12 +6,13 @@ from typing import Optional
 
 from app.db import repository as repo
 
-# Israeli numbers: 0 + 8 or 9 digits (landline 02-1234567, mobile 050-1234567).
-PHONE_PATTERN = re.compile(r"^0\d{8,9}$")
+# Israeli mobile numbers only: 10 digits starting with 05, e.g. 0501234567.
+PHONE_PATTERN = re.compile(r"^05\d{8}$")
 
 
 def normalize_phone(raw: str) -> Optional[str]:
-    """'050-111 1111' or '+972 50 1111111' -> '0501111111'. None if it isn't a valid number."""
+    """'050-111 1111' or '+972 50 1111111' -> '0501111111'. None unless the result is
+    a mobile number: 10 digits starting with 05."""
     digits = re.sub(r"\D", "", raw)
     if digits.startswith("972"):
         digits = "0" + digits[3:]

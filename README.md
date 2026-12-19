@@ -12,7 +12,7 @@ Requires Python 3.10+.
 python -m venv venv
 venv\Scripts\activate            # Windows; on macOS/Linux: source venv/bin/activate
 pip install -r requirements.txt
-copy .env.example .env           # macOS/Linux: cp .env.example .env, then set ANTHROPIC_API_KEY
+copy .env.example .env           # macOS/Linux: cp .env.example .env, then set GOOGLE_AI_KEY
 python -m app.db.seed            # creates data/clinic.db with demo data
 uvicorn app.main:app --reload
 ```
@@ -52,9 +52,9 @@ MODEL_NAME=gpt-5
 OPENAI_API_KEY=...
 ```
 
-The default is Claude (`MODEL_PROVIDER=anthropic`). To use Gemini instead, set
-`MODEL_PROVIDER=google_genai`, a Gemini `MODEL_NAME` and your key in `GOOGLE_AI_KEY` (see
-`.env.example`). Provider-specific settings, such as
+The project runs on Google Gemini (`MODEL_PROVIDER=google_genai`, a Gemini `MODEL_NAME` and
+your key in `GOOGLE_AI_KEY`; see `.env.example`). To use Claude instead, set
+`MODEL_PROVIDER=anthropic`, a Claude `MODEL_NAME` and `ANTHROPIC_API_KEY`. Provider-specific settings, such as
 Claude's `MODEL_EFFORT` and output token limit, or Gemini's key in `GOOGLE_AI_KEY`, live in `PROVIDER_OPTIONS` in
 `app/agent/graph.py`; other providers run with LangChain's defaults.
 
@@ -66,6 +66,7 @@ Claude's `MODEL_EFFORT` and output token limit, or Gemini's key in `GOOGLE_AI_KE
 | Completed actions | tool calls with status `success` |
 | Failures | tool calls with status `failed` (a clinic rule said no) or `error` (a crash) |
 | Waiting on patient | tool calls with status `needs_info` (a detail was missing or invalid) |
+| Model cost | what the model calls cost, summed over every message, with total tokens and the share read from the prompt cache |
 
 Every tool call is counted, including the `check_availability` lookup. The rows are written by
 code around each tool, never by the model. A booking or rescheduling request with a missing detail
@@ -74,6 +75,20 @@ and the tool answers with the missing fields to ask for.
 
 The activity table lists every patient message, including ones the agent answered without an
 action, each with the actions it caused.
+Its **Cost** column shows what answering each message cost (a message is usually 2-3 model calls)
+and its tokens; open a row for the full breakdown. Token counts come from the model's responses;
+prices are in `PRICES` in `app/agent/usage.py` (Claude Opus, Sonnet and Haiku 5.5). A model not
+listed there still gets its tokens counted, and its cost shows as "—".
+
+### Prompt caching
+
+With Claude, the agent turns on Anthropic's automatic prompt caching (`cache_control` in
+`PROVIDER_OPTIONS`, `app/agent/graph.py`): the tools, the system prompt and the conversation so far
+are read from the cache at a fraction of the input price on every call after the first. For that
+the start of the prompt must never change, so the system prompt holds no date or time. The model
+still needs today's date to turn "tomorrow" into a date, so each patient message is stamped with
+the clinic time it arrived (`stamp_message` in `app/agent/prompts.py`). The stamp is stored once
+in the conversation and never edited. The dashboard shows the patient's original text.
 
 ### Frontend
 

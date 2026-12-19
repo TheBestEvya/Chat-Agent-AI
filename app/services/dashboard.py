@@ -6,14 +6,16 @@ from typing import Optional
 
 from app.db import repository as repo
 from app.db.database import transaction
-from app.models import ActivityRow, Doctor, ScheduleEntry, SlotStatus, Stats
+from app.models import ActionEntry, ActivityRow, Doctor, ScheduleEntry, SlotStatus, Stats, Usage
 
 
 def get_stats() -> Stats:
     with transaction() as conn:
         row = repo.dashboard_counts(conn)
     return Stats(requests=row["requests"], completed_actions=row["completed"],
-                 failed_actions=row["failed"], needs_info_actions=row["needs_info"])
+                 failed_actions=row["failed"], needs_info_actions=row["needs_info"],
+                 cost_usd=row["cost_usd"], input_tokens=row["input_tokens"],
+                 cache_read_tokens=row["cache_read_tokens"], output_tokens=row["output_tokens"])
 
 
 def get_doctors() -> list[Doctor]:
@@ -32,26 +34,51 @@ def get_schedule(
 
 
 def get_activity(limit: int = 50) -> list[ActivityRow]:
+    """The newest patient messages, every one of them, each with the actions run for it."""
     with transaction() as conn:
-        rows = repo.recent_actions(conn, limit)
-    activity = []
-    for row in rows:
-        params = json.loads(row["params_json"] or "{}")
-        result = json.loads(row["result_json"] or "{}")
-        activity.append(ActivityRow(
+        interactions = repo.recent_interactions(conn, limit)
+        action_rows = repo.actions_for_interactions(conn, [i["id"] for i in interactions])
+
+    actions_by_interaction: dict[int, list[ActionEntry]] = {}
+    for row in action_rows:
+        actions_by_interaction.setdefault(row["interaction_id"], []).append(_action_entry(row))
+
+    return [
+        ActivityRow(
             id=row["id"],
             created_at=row["created_at"],
-            action_type=row["action_type"],
-            status=row["status"],
-            reason=result.get("reason"),
-            details=describe(row["action_type"], params, result),
-            request=row["request"],
+            session_id=row["session_id"],
+            request=row["message"],
             reply=row["reply"],
-            params=params,
-            result=result,
-            duration_ms=row["duration_ms"] or 0,
-        ))
-    return activity
+            actions=actions_by_interaction.get(row["id"], []),
+            usage=_usage(row),
+        )
+        for row in interactions
+    ]
+
+
+def _usage(row: repo.Row) -> Optional[Usage]:
+    if row["model"] is None:  # no reply saved yet, or the model call failed
+        return None
+    return Usage(model=row["model"], input_tokens=row["input_tokens"],
+                 output_tokens=row["output_tokens"], cache_read_tokens=row["cache_read_tokens"],
+                 cache_write_tokens=row["cache_write_tokens"], cost_usd=row["cost_usd"])
+
+
+def _action_entry(row: repo.Row) -> ActionEntry:
+    params = json.loads(row["params_json"] or "{}")
+    result = json.loads(row["result_json"] or "{}")
+    return ActionEntry(
+        id=row["id"],
+        created_at=row["created_at"],
+        action_type=row["action_type"],
+        status=row["status"],
+        reason=result.get("reason"),
+        details=describe(row["action_type"], params, result),
+        params=params,
+        result=result,
+        duration_ms=row["duration_ms"] or 0,
+    )
 
 
 def describe(action_type: str, params: dict, result: dict) -> str:

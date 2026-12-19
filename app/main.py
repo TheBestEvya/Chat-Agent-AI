@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
+from starlette.types import Scope
 
 from app.api.routes import router
 from app.config import BASE_DIR
@@ -25,7 +26,18 @@ async def lifespan(_app: FastAPI):
     yield
 
 
+class NoCacheStaticFiles(StaticFiles):
+    """Static files the browser must re-check on every load (it still gets a quick
+    304 Not Modified when nothing changed), so a rebuilt page or script shows up at once
+    instead of a stale cached copy."""
+
+    async def get_response(self, path: str, scope: Scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 app = FastAPI(title="Clinic AI Agent", lifespan=lifespan)
 app.include_router(router)
 # Mounted last, so /api/... routes win; html=True serves static/index.html at "/".
-app.mount("/", StaticFiles(directory=BASE_DIR / "static", html=True), name="static")
+app.mount("/", NoCacheStaticFiles(directory=BASE_DIR / "static", html=True), name="static")

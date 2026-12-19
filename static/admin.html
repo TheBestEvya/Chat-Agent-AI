@@ -41,18 +41,24 @@
         <span id="stat-needs-info" class="stat-value">–</span>
         <span class="stat-hint">status: needs info</span>
       </div>
+      <div class="stat cost">
+        <span class="stat-label">Model cost</span>
+        <span id="stat-cost" class="stat-value">–</span>
+        <span id="stat-cost-hint" class="stat-hint">tokens</span>
+      </div>
     </section>
 
     <section class="activity-section">
-      <h2>Activity <span class="muted small">newest first · click a row for details</span></h2>
+      <h2>Activity <span class="muted small">every patient message, newest first · click a row for details</span></h2>
       <table class="activity-table">
         <thead>
           <tr>
             <th>Time</th>
-            <th>Action</th>
-            <th>Status</th>
+            <th>Patient's message</th>
+            <th>Actions</th>
             <th>Details</th>
-            <th>Patient's request</th>
+            <th>Agent's reply</th>
+            <th>Cost</th>
           </tr>
         </thead>
         <tbody id="activity-body"></tbody>

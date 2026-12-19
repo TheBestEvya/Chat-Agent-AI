@@ -38,11 +38,16 @@ class ScheduleSlot(BaseModel):
 class Stats(BaseModel):
     """The dashboard's metrics. Definitions (also in the README):
     requests = patient messages; completed = actions with status success;
-    failed = actions with status failed or error; needs_info = actions waiting on the patient."""
+    failed = actions with status failed or error; needs_info = actions waiting on the patient;
+    cost_usd = what all the model calls cost, for the models with a known price."""
     requests: int
     completed_actions: int
     failed_actions: int
     needs_info_actions: int
+    cost_usd: float
+    input_tokens: int       # all input tokens, cached ones included
+    cache_read_tokens: int  # the part of input_tokens served from the prompt cache
+    output_tokens: int
 
 
 class ScheduleEntry(BaseModel):
@@ -58,16 +63,36 @@ class ScheduleEntry(BaseModel):
     patient_phone: Optional[str]
 
 
-class ActivityRow(BaseModel):
-    """One action the agent ran, with the patient message that caused it."""
+class ActionEntry(BaseModel):
+    """One action the agent ran while answering a message."""
     id: int
     created_at: datetime  # UTC
     action_type: str
     status: ActionStatus
     reason: Optional[str]  # why it failed / what's missing; None on success
     details: str           # business details in one line: patient · doctor · time
-    request: Optional[str]  # the patient's original message
-    reply: Optional[str]    # what the agent answered
     params: dict[str, Any]  # what the agent sent to the tool
     result: dict[str, Any]  # what the tool returned
     duration_ms: int
+
+
+class Usage(BaseModel):
+    """Tokens and cost of the model calls made to answer one message."""
+    model: str
+    input_tokens: int        # cached ones included
+    output_tokens: int       # thinking included
+    cache_read_tokens: int
+    cache_write_tokens: int
+    cost_usd: Optional[float]  # None when the model has no price in app/agent/usage.py
+
+
+class ActivityRow(BaseModel):
+    """One patient message (an interaction), with every action the agent ran for it.
+    A message the agent answered without an action has an empty `actions` list."""
+    id: int
+    created_at: datetime  # UTC
+    session_id: str
+    request: str            # the patient's original message
+    reply: Optional[str]    # what the agent answered (None while it is still working)
+    actions: list[ActionEntry]
+    usage: Optional[Usage]  # None until the reply is saved, or if the model call failed

@@ -6,9 +6,12 @@ rules: deciding whether something is allowed is the job of app/services/.
 
 import sqlite3
 from collections.abc import Sequence
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from app.clock import utc_now_iso
+
+if TYPE_CHECKING:
+    from app.agent.usage import TurnUsage
 
 Row = sqlite3.Row
 
@@ -148,6 +151,16 @@ def set_interaction_reply(conn: sqlite3.Connection, interaction_id: int, reply: 
     conn.execute("UPDATE interactions SET reply = ? WHERE id = ?", (reply, interaction_id))
 
 
+def set_interaction_usage(conn: sqlite3.Connection, interaction_id: int, usage: "TurnUsage") -> None:
+    conn.execute("""
+        UPDATE interactions
+        SET model = ?, input_tokens = ?, output_tokens = ?, cache_read_tokens = ?,
+            cache_write_tokens = ?, cost_usd = ?
+        WHERE id = ?
+    """, (usage.model, usage.input_tokens, usage.output_tokens, usage.cache_read_tokens,
+          usage.cache_write_tokens, usage.cost_usd, interaction_id))
+
+
 # ---------- Dashboard ----------
 
 def dashboard_counts(conn: sqlite3.Connection) -> Row:
@@ -156,19 +169,35 @@ def dashboard_counts(conn: sqlite3.Connection) -> Row:
             (SELECT COUNT(*) FROM interactions)                                  AS requests,
             (SELECT COUNT(*) FROM action_log WHERE status = 'success')           AS completed,
             (SELECT COUNT(*) FROM action_log WHERE status IN ('failed','error')) AS failed,
-            (SELECT COUNT(*) FROM action_log WHERE status = 'needs_info')        AS needs_info
+            (SELECT COUNT(*) FROM action_log WHERE status = 'needs_info')        AS needs_info,
+            (SELECT COALESCE(SUM(cost_usd), 0) FROM interactions)                AS cost_usd,
+            (SELECT COALESCE(SUM(input_tokens), 0) FROM interactions)            AS input_tokens,
+            (SELECT COALESCE(SUM(cache_read_tokens), 0) FROM interactions)       AS cache_read_tokens,
+            (SELECT COALESCE(SUM(output_tokens), 0) FROM interactions)           AS output_tokens
     """).fetchone()
 
 
-def recent_actions(conn: sqlite3.Connection, limit: int) -> list[Row]:
-    """Newest actions first, each with the message that caused it (if it came from a chat)."""
+def recent_interactions(conn: sqlite3.Connection, limit: int) -> list[Row]:
+    """Newest patient messages first, whether or not the agent ran an action for them."""
     return conn.execute("""
-        SELECT a.id, a.created_at, a.action_type, a.status, a.params_json, a.result_json,
-               a.duration_ms, i.message AS request, i.reply
-        FROM action_log a LEFT JOIN interactions i ON i.id = a.interaction_id
-        ORDER BY a.id DESC
+        SELECT id, session_id, message, reply, created_at, model, input_tokens, output_tokens,
+               cache_read_tokens, cache_write_tokens, cost_usd
+        FROM interactions
+        ORDER BY id DESC
         LIMIT ?
     """, (limit,)).fetchall()
+
+
+def actions_for_interactions(conn: sqlite3.Connection, interaction_ids: Sequence[int]) -> list[Row]:
+    """The actions run for these messages, in the order they ran."""
+    if not interaction_ids:
+        return []
+    return conn.execute(
+        "SELECT id, interaction_id, created_at, action_type, status, params_json, result_json,"
+        " duration_ms FROM action_log"
+        f" WHERE interaction_id IN ({_placeholders(interaction_ids)}) ORDER BY id",
+        tuple(interaction_ids),
+    ).fetchall()
 
 
 def list_schedule(
