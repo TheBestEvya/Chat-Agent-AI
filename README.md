@@ -37,6 +37,48 @@ python -m scripts.try_one        # one tool call by hand, no LLM, no key needed
 python -m scripts.try_tools      # nine tool scenarios by hand, no LLM, no key needed
 ```
 
+### Evaluating the agent
+
+`evals/scenarios.json` has 25 scripted conversations in Hebrew and English: complete bookings, a
+missing or invalid phone number, a past date, a slot that's already taken, rescheduling (including
+when there's no such appointment), attempts to talk the agent into breaking the rules, off-topic
+questions and an emergency. Each one lists the tool calls the agent should make. The eval script
+plays them against the real model and prints the pass rate and the total cost:
+
+```bash
+python -m scripts.eval --model claude-haiku-5-5
+```
+
+It uses its own database (`data/eval.db`) and writes a report with every tool call and the
+transcript of each failure to `evals/reports/<model>.md`. See [evals/README.md](evals/README.md)
+for the format.
+
+### Choosing a model: the comparison
+
+A clinic receptionist does short, repetitive, rule-bound work: a few tool calls per message,
+replies of two or three sentences. It doesn't need a frontier model, and the cost is paid on
+every patient message, so the goal is **the cheapest model that passes the whole eval**. All 25
+scenarios were run on several Gemini models (December 19, 2026; paid-tier list prices, see
+`PRICES` in `app/agent/usage.py`):
+
+<!-- comparison-table -->
+| Model | Passed | Cost, 25 scenarios | Cost per conversation | Tokens |
+|---|---|---|---|---|
+| `gemini-3.5-flash-lite` | **25/25 (100%)** | $0.034 | $0.0014 | 91k |
+| `gemini-3.1-flash-lite` | 17/25 (68%) | $0.023 | $0.0009 | 80k |
+<!-- /comparison-table -->
+
+`gemini-3.1-flash-lite` is about 30% cheaper but fails 8 of 25: six times it answered an English
+patient in Hebrew, and it gave in to two rule-breaking requests (inventing a phone number, a
+"manager" ordering a double booking). `gemini-3.5-flash-lite` passed everything at about
+$0.0014 per conversation, roughly $1.40 per thousand patient conversations, so it is the
+project's default. Full reports, with the transcript of every failure, are in
+[evals/reports/](evals/reports/); to re-run:
+
+```bash
+python -m scripts.eval --model gemini-3.1-flash-lite --model gemini-3.5-flash-lite --model gemini-3.8-flash --model gemini-4-hydrogen --model gemini-3.1-pro-preview
+```
+
 ### Switching the AI provider
 
 The model is chosen in `.env`, through LangChain's `init_chat_model`. A provider that runs fine
@@ -126,7 +168,8 @@ app/
   db/seed.py               demo data
 frontend/src/              TypeScript: chat.ts, admin.ts, schedule.ts, api.ts, types.ts (mirrors models.py)
 static/                    the pages FastAPI serves: index, chat, admin, schedule, style.css, js/ (built)
-scripts/                   try the tools or chat with the agent from the terminal
+scripts/                   try the tools, chat with the agent, or run the eval (scripts/eval.py)
+evals/                     scripted scenarios for the eval, and its reports
 ```
 
 ## Notes

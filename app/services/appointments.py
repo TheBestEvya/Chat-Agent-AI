@@ -29,7 +29,7 @@ def check_availability(
         [date_text] = _require(date=date)
         day = _parse_day(date_text)
         if day < today_local():
-            raise Failed("date_in_past", f"{day.isoformat()} has already passed.")
+            raise Failed("date_in_past", f"{day.isoformat()} has already passed. {_today_note()}")
 
         with transaction() as conn:
             doctors = _pick_doctors(conn, doctor_name, specialty)
@@ -180,7 +180,7 @@ def _future_slot_time(value: str, field: str) -> str:
     """Parse a requested time, refuse it if it has passed, return it in slot format."""
     start = _parse_start(value, field)
     if start <= now_local():
-        raise Failed("time_in_past", "That time has already passed.")
+        raise Failed("time_in_past", f"{start:%Y-%m-%d %H:%M} has already passed. {_today_note()}")
     return start.strftime(SLOT_FORMAT)
 
 
@@ -293,6 +293,12 @@ def _alternatives(conn: sqlite3.Connection, doctor: sqlite3.Row, around: str) ->
 
 
 # ---------- Output shapes ----------
+
+def _today_note() -> str:
+    """For a refusal about the past: lets the model notice it got the year wrong and retry."""
+    return (f"Today is {now_local():%A %Y-%m-%d}. If the patient gave no year, use the next "
+            "time that date comes and call again.")
+
 
 def _now() -> str:
     return now_local().strftime(SLOT_FORMAT)
