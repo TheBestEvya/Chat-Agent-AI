@@ -19,7 +19,7 @@ from app.db.database import transaction
 logger = logging.getLogger(__name__)
 
 # The chat endpoint sets this for the duration of one user message, so every action the
-# agent runs for that message is linked to it. None when actions run outside a chat (tests).
+# agent runs for that message is linked to it. None when actions run outside a chat (scripts).
 current_interaction_id: ContextVar[Optional[int]] = ContextVar(
     "current_interaction_id", default=None)
 

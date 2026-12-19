@@ -10,5 +10,3 @@ langchain-core>=1.0
 langchain>=1.0               # init_chat_model: the LLM provider is chosen in .env
 langchain-anthropic>=1.0     # Claude, the default provider
 langchain-google-genai>=4.0  # Gemini: MODEL_PROVIDER=google_genai, key in GOOGLE_AI_KEY
-# Tests
-pytest>=8

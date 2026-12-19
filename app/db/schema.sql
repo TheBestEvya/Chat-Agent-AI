@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS interactions (
 -- One row per action the agent ran for a request, written by code, not by the model.
 CREATE TABLE IF NOT EXISTS action_log (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    interaction_id  INTEGER REFERENCES interactions(id),   -- NULL when run outside a chat (scripts, tests)
+    interaction_id  INTEGER REFERENCES interactions(id),   -- NULL when run outside a chat (scripts)
     action_type     TEXT NOT NULL,          -- check_availability, schedule_appointment, ...
     status          TEXT NOT NULL CHECK (status IN ('success', 'failed', 'needs_info', 'error')),
     params_json     TEXT,                   -- what the agent sent to the tool

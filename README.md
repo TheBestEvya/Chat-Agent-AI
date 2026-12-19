@@ -80,13 +80,6 @@ npm install
 npm run build        # or: npm run watch
 ```
 
-Run the tests (each test uses its own temporary database; the agent tests use a scripted
-stand-in for the model, so no API key or cost):
-
-```bash
-python -m pytest
-```
-
 ## Project structure
 
 ```
@@ -113,5 +106,4 @@ app/
 frontend/src/              TypeScript: chat.ts, admin.ts, schedule.ts, api.ts, types.ts (mirrors models.py)
 static/                    the pages FastAPI serves: index, chat, admin, schedule, style.css, js/ (built)
 scripts/                   try the tools or chat with the agent from the terminal
-tests/                     business rules, logging, graph wiring; no LLM needed
 ```
