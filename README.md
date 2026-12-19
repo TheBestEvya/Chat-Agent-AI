@@ -4,8 +4,6 @@ A chat agent for a health clinic with two business actions, scheduling an appoin
 rescheduling one (supported by an availability lookup), plus an admin dashboard that shows
 every action the agent takes.
 
-> Work in progress: this README is completed in the last step.
-
 ## Run it
 
 Requires Python 3.10+.
@@ -22,8 +20,8 @@ uvicorn app.main:app --reload
 Then open http://localhost:8000 and put the two pages side by side:
 
 - **Patient chat** (`/chat.html`): talk to the agent in Hebrew or English.
-- **Admin dashboard** (`/admin.html`): metrics and every action the agent took, refreshed every
-  30 seconds. Click a row to see the patient's message, the agent's reply and the raw tool
+- **Admin dashboard** (`/admin.html`): metrics and every patient message with the actions the
+  agent ran for it, refreshed every 30 seconds. Click a row to see the patient's message, the agent's reply and the raw tool
   input/output.
 - **Schedule** (`/schedule.html`): every doctor's slots for a day, who is booked and what is
   free, filterable by doctor and status. A booking or move made in the chat shows up here.
@@ -41,8 +39,9 @@ python -m scripts.try_tools      # nine tool scenarios by hand, no LLM, no key n
 
 ### Switching the AI provider
 
-The model is chosen in `.env`, through LangChain's `init_chat_model`, so any provider LangChain
-supports works without code changes:
+The model is chosen in `.env`, through LangChain's `init_chat_model`. A provider that runs fine
+on LangChain's defaults only needs its package and its `.env` lines (but see the limitation under
+[Notes](#notes)):
 
 ```bash
 pip install langchain-openai     # that provider's LangChain package
@@ -53,7 +52,9 @@ MODEL_NAME=gpt-5
 OPENAI_API_KEY=...
 ```
 
-The default is Claude (`MODEL_PROVIDER=anthropic`). Provider-specific settings, such as
+The default is Claude (`MODEL_PROVIDER=anthropic`). To use Gemini instead, set
+`MODEL_PROVIDER=google_genai`, a Gemini `MODEL_NAME` and your key in `GOOGLE_AI_KEY` (see
+`.env.example`). Provider-specific settings, such as
 Claude's `MODEL_EFFORT` and output token limit, or Gemini's key in `GOOGLE_AI_KEY`, live in `PROVIDER_OPTIONS` in
 `app/agent/graph.py`; other providers run with LangChain's defaults.
 
@@ -67,7 +68,12 @@ Claude's `MODEL_EFFORT` and output token limit, or Gemini's key in `GOOGLE_AI_KE
 | Waiting on patient | tool calls with status `needs_info` (a detail was missing or invalid) |
 
 Every tool call is counted, including the `check_availability` lookup. The rows are written by
-code around each tool, never by the model.
+code around each tool, never by the model. A booking or rescheduling request with a missing detail
+(e.g. no phone number) counts as `needs_info`: the agent is told to call the tool with what it has,
+and the tool answers with the missing fields to ask for.
+
+The activity table lists every patient message, including ones the agent answered without an
+action, each with the actions it caused.
 
 ### Frontend
 
@@ -87,7 +93,7 @@ app/
   main.py                  FastAPI app
   config.py                settings from .env
   clock.py                 time zone and time format helpers
-  models.py                Patient, Doctor, ScheduleSlot, ScheduleEntry, Stats, ActivityRow
+  models.py                Patient, Doctor, ScheduleSlot, ScheduleEntry, Stats, ActivityRow, ActionEntry
   api/routes.py            HTTP endpoints: /api/chat, /api/stats, /api/activity, /api/schedule,
                            /api/doctors, /api/health
   agent/graph.py           the LangGraph loop: agent node <-> tools node, memory per session
@@ -107,3 +113,16 @@ frontend/src/              TypeScript: chat.ts, admin.ts, schedule.ts, api.ts, t
 static/                    the pages FastAPI serves: index, chat, admin, schedule, style.css, js/ (built)
 scripts/                   try the tools or chat with the agent from the terminal
 ```
+
+## Notes
+
+- **Choosing the model provider is not fully abstracted.** I didn't manage to make the
+  provider an easy selection driven only by what's in `.env`. `MODEL_PROVIDER` and
+  `MODEL_NAME` pick the model through `init_chat_model`, but each provider still needs its own
+  handling in code: its own settings and API key variable go in `PROVIDER_OPTIONS` in
+  `app/agent/graph.py`, and its LangChain package has to be installed. Only Claude
+  (`anthropic`) and Gemini (`google_genai`) have that handling today; a cleaner model factory
+  that builds any provider from `.env` alone is left as future work.
+- **Built with Claude Code.** I used [Claude Code](https://claude.com/claude-code) to implement
+  this project.
+- **Time spent:** about 5 hours.
