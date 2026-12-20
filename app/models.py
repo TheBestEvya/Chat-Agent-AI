@@ -39,12 +39,11 @@ class Stats(BaseModel):
     """The dashboard's metrics. Definitions (also in the README):
     requests = patient messages; completed = actions with status success;
     failed = actions with status failed or error; needs_info = actions waiting on the patient;
-    cost_usd = what all the model calls cost, for the models with a known price."""
+    the token totals cover every model call made for every message."""
     requests: int
     completed_actions: int
     failed_actions: int
     needs_info_actions: int
-    cost_usd: float
     input_tokens: int       # all input tokens, cached ones included
     cache_read_tokens: int  # the part of input_tokens served from the prompt cache
     output_tokens: int
@@ -77,13 +76,12 @@ class ActionEntry(BaseModel):
 
 
 class Usage(BaseModel):
-    """Tokens and cost of the model calls made to answer one message."""
+    """Tokens of the model calls made to answer one message."""
     model: str
     input_tokens: int        # cached ones included
     output_tokens: int       # thinking included
     cache_read_tokens: int
     cache_write_tokens: int
-    cost_usd: Optional[float]  # None when the model has no price in app/agent/usage.py
 
 
 class ActivityRow(BaseModel):

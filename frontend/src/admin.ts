@@ -37,17 +37,10 @@ function renderStats(stats: Stats): void {
   byId("stat-completed").textContent = String(stats.completed_actions);
   byId("stat-failed").textContent = String(stats.failed_actions);
   byId("stat-needs-info").textContent = String(stats.needs_info_actions);
-  byId("stat-cost").textContent = formatCost(stats.cost_usd);
-  byId("stat-cost-hint").textContent =
+  byId("stat-tokens").textContent = formatTokens(stats.input_tokens + stats.output_tokens);
+  byId("stat-tokens-hint").textContent =
     `${formatTokens(stats.input_tokens)} in (${cachedPercent(stats.input_tokens, stats.cache_read_tokens)}` +
     ` cached) · ${formatTokens(stats.output_tokens)} out`;
-}
-
-// Fractions of a cent matter here: one message on a small model costs well under $0.01.
-function formatCost(usd: number | null): string {
-  if (usd === null) return "—";
-  if (usd === 0) return "$0";
-  return usd < 0.01 ? `$${usd.toFixed(4)}` : `$${usd.toFixed(3)}`;
 }
 
 function formatTokens(count: number): string {
@@ -58,11 +51,11 @@ function cachedPercent(input: number, cached: number): string {
   return input > 0 ? `${Math.round((cached / input) * 100)}%` : "0%";
 }
 
-// "$0.0123" over "4.1k in · 85% cached · 320 out".
-function costCell(usage: Usage | null): HTMLTableCellElement {
+// "4.4k" over "4.1k in · 85% cached · 320 out".
+function tokensCell(usage: Usage | null): HTMLTableCellElement {
   if (usage === null) return el("td", { className: "muted", text: "—" });
-  return el("td", { className: "cost" },
-    el("div", { text: formatCost(usage.cost_usd) }),
+  return el("td", { className: "tokens" },
+    el("div", { text: formatTokens(usage.input_tokens + usage.output_tokens) }),
     el("small", { className: "muted",
                   text: `${formatTokens(usage.input_tokens)} in · ` +
                         `${cachedPercent(usage.input_tokens, usage.cache_read_tokens)} cached · ` +
@@ -78,7 +71,6 @@ function usageText(usage: Usage): string {
     `  written to cache:  ${usage.cache_write_tokens}`,
     `  not cached:        ${uncached}`,
     `Output tokens:       ${usage.output_tokens} (thinking included)`,
-    `Cost:                ${usage.cost_usd === null ? "unknown price for this model" : `$${usage.cost_usd.toFixed(5)}`}`,
   ].join("\n");
 }
 
@@ -148,7 +140,7 @@ function activityRow(row: ActivityRow, isNew: boolean): HTMLTableRowElement {
     el("td", {}, ...actions),
     el("td", {}, ...(details.length > 0 ? details : ["—"])),
     el("td", { className: "request", text: row.reply ?? "—", dir: "auto" }),
-    costCell(row.usage));
+    tokensCell(row.usage));
   tr.addEventListener("click", () => {
     if (expanded.has(row.id)) expanded.delete(row.id);
     else expanded.add(row.id);

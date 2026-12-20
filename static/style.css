@@ -147,8 +147,8 @@ button.secondary { background: var(--surface); color: var(--text); border: 1px s
 .stat.success { border-top-color: var(--success); }
 .stat.failed { border-top-color: var(--failed); }
 .stat.needs-info { border-top-color: var(--needs-info); }
-.stat.cost { border-top-color: var(--muted); }
-.activity-table td.cost { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.stat.tokens { border-top-color: var(--muted); }
+.activity-table td.tokens { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .stat-label { color: var(--muted); font-size: 0.9rem; }
 .stat-value { font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .stat-hint { color: var(--muted); font-size: 0.8rem; }

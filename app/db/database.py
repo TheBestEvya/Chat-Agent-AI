@@ -19,7 +19,6 @@ ADDED_COLUMNS = {
         "output_tokens": "INTEGER",
         "cache_read_tokens": "INTEGER",
         "cache_write_tokens": "INTEGER",
-        "cost_usd": "REAL",
     },
 }
 

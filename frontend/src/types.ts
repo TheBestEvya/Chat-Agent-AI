@@ -9,7 +9,6 @@ export interface Stats {
   completed_actions: number;
   failed_actions: number;
   needs_info_actions: number;
-  cost_usd: number;
   input_tokens: number; // cached ones included
   cache_read_tokens: number;
   output_tokens: number;
@@ -27,14 +26,13 @@ export interface ActionEntry {
   duration_ms: number;
 }
 
-// Tokens and cost of the model calls made to answer one message.
+// Tokens of the model calls made to answer one message.
 export interface Usage {
   model: string;
   input_tokens: number; // cached ones included
   output_tokens: number; // thinking included
   cache_read_tokens: number;
   cache_write_tokens: number;
-  cost_usd: number | null; // null when the model has no known price
 }
 
 // One patient message with the actions the agent ran for it (none for plain conversation).

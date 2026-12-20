@@ -13,7 +13,7 @@ def handle_message(agent: ClinicAgent, session_id: str, message: str) -> tuple[i
     """Record the message, let the agent answer it, record the reply.
 
     While the agent works, current_interaction_id points at this message, so every action
-    it runs is logged with a link back to it, and the reply is saved with the tokens and cost
+    it runs is logged with a link back to it, and the reply is saved with the tokens
 of the model calls. Returns (interaction_id, reply). If the model
     call fails, the failure is recorded as the reply and the error is raised to the caller.
     """

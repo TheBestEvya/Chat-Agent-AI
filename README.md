@@ -58,7 +58,7 @@ for the format.
 A clinic receptionist does short, repetitive, rule-bound work: a few tool calls per message,
 replies of two or three sentences. It doesn't need a frontier model, and the cost is paid on
 every patient message, so the goal is **the cheapest model that passes the whole eval**. All 25
-scenarios were run on several Gemini models (December 19, 2026; paid-tier list prices, see
+scenarios were run on two Gemini Flash-Lite models (December 19, 2026; paid-tier list prices, see
 `PRICES` in `app/agent/usage.py`):
 
 <!-- comparison-table -->
@@ -73,7 +73,17 @@ patient in Hebrew, and it gave in to two rule-breaking requests (inventing a pho
 "manager" ordering a double booking). `gemini-3.5-flash-lite` passed everything at about
 $0.0014 per conversation, roughly $1.40 per thousand patient conversations, so it is the
 project's default. Full reports, with the transcript of every failure, are in
-[evals/reports/](evals/reports/); to re-run:
+[evals/reports/](evals/reports/).
+
+The costs are what the same traffic would cost on Google's paid tier. This project runs on the
+free tier, where it costs nothing, within daily limits. Those limits are also why the comparison
+stops at two models: `gemini-3.8-flash` allows 20 requests a day on the free tier (one eval run
+needs about 70), `gemini-3.1-pro-preview` has no free tier, and `gemini-4-hydrogen` was
+overloaded (503) at the time. The stronger models would need a paid key, and since the cheapest
+Flash-Lite model already passes every scenario, they could not do better on this test, only cost
+more (2.5x to almost 7x the input price per token).
+
+To re-run the comparison (on a paid key for the stronger models):
 
 ```bash
 python -m scripts.eval --model gemini-3.1-flash-lite --model gemini-3.5-flash-lite --model gemini-3.8-flash --model gemini-4-hydrogen --model gemini-3.1-pro-preview
@@ -108,7 +118,7 @@ Claude's `MODEL_EFFORT` and output token limit, or Gemini's key in `GOOGLE_AI_KE
 | Completed actions | tool calls with status `success` |
 | Failures | tool calls with status `failed` (a clinic rule said no) or `error` (a crash) |
 | Waiting on patient | tool calls with status `needs_info` (a detail was missing or invalid) |
-| Model cost | what the model calls cost, summed over every message, with total tokens and the share read from the prompt cache |
+| Model tokens | input + output tokens of every model call, with the share of input read from the prompt cache |
 
 Every tool call is counted, including the `check_availability` lookup. The rows are written by
 code around each tool, never by the model. A booking or rescheduling request with a missing detail
@@ -117,10 +127,10 @@ and the tool answers with the missing fields to ask for.
 
 The activity table lists every patient message, including ones the agent answered without an
 action, each with the actions it caused.
-Its **Cost** column shows what answering each message cost (a message is usually 2-3 model calls)
-and its tokens; open a row for the full breakdown. Token counts come from the model's responses;
-prices are in `PRICES` in `app/agent/usage.py` (Claude Opus, Sonnet and Haiku 5.5). A model not
-listed there still gets its tokens counted, and its cost shows as "—".
+Its **Tokens** column shows the tokens used to answer each message (a message is usually 2-3 model
+calls); open a row for the breakdown (cached, written to cache, output). The counts are the ones
+the provider reports in each response. The dashboard shows no dollar amounts, because providers
+report tokens, not prices; costs are estimated only in the model comparison above.
 
 ### Prompt caching
 

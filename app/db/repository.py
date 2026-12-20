@@ -155,10 +155,10 @@ def set_interaction_usage(conn: sqlite3.Connection, interaction_id: int, usage: 
     conn.execute("""
         UPDATE interactions
         SET model = ?, input_tokens = ?, output_tokens = ?, cache_read_tokens = ?,
-            cache_write_tokens = ?, cost_usd = ?
+            cache_write_tokens = ?
         WHERE id = ?
     """, (usage.model, usage.input_tokens, usage.output_tokens, usage.cache_read_tokens,
-          usage.cache_write_tokens, usage.cost_usd, interaction_id))
+          usage.cache_write_tokens, interaction_id))
 
 
 # ---------- Dashboard ----------
@@ -170,7 +170,6 @@ def dashboard_counts(conn: sqlite3.Connection) -> Row:
             (SELECT COUNT(*) FROM action_log WHERE status = 'success')           AS completed,
             (SELECT COUNT(*) FROM action_log WHERE status IN ('failed','error')) AS failed,
             (SELECT COUNT(*) FROM action_log WHERE status = 'needs_info')        AS needs_info,
-            (SELECT COALESCE(SUM(cost_usd), 0) FROM interactions)                AS cost_usd,
             (SELECT COALESCE(SUM(input_tokens), 0) FROM interactions)            AS input_tokens,
             (SELECT COALESCE(SUM(cache_read_tokens), 0) FROM interactions)       AS cache_read_tokens,
             (SELECT COALESCE(SUM(output_tokens), 0) FROM interactions)           AS output_tokens
@@ -181,7 +180,7 @@ def recent_interactions(conn: sqlite3.Connection, limit: int) -> list[Row]:
     """Newest patient messages first, whether or not the agent ran an action for them."""
     return conn.execute("""
         SELECT id, session_id, message, reply, created_at, model, input_tokens, output_tokens,
-               cache_read_tokens, cache_write_tokens, cost_usd
+               cache_read_tokens, cache_write_tokens
         FROM interactions
         ORDER BY id DESC
         LIMIT ?

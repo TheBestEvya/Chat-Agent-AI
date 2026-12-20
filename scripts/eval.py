@@ -43,6 +43,8 @@ EVAL_DB = BASE_DIR / "data" / "eval.db"
 RATE_LIMITED = re.compile(r"RateLimit|429|RESOURCE_EXHAUSTED")
 RATE_LIMIT_RETRIES = 3
 RATE_LIMIT_WAIT = 30  # seconds
+# A daily quota (e.g. a free tier's requests per day) won't clear by waiting 30 seconds.
+DAILY_QUOTA = re.compile(r"PerDay|per day|limit: 0\b")
 
 HEBREW_WEEKDAYS = ["שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת", "ראשון"]  # Monday first
 
@@ -395,6 +397,8 @@ def run_model(model: str, provider: str, effort: str, scenarios: list[dict],
         for attempt in range(RATE_LIMIT_RETRIES):
             if not (result.error and RATE_LIMITED.search(result.error)):
                 break
+            if DAILY_QUOTA.search(result.error):
+                break
             # A free tier's requests-per-minute cap: wait it out and replay the whole scenario
             # (fresh database and session), so a half-finished turn isn't counted twice.
             print(f"   ... {scenario['id']}: rate limited, retrying in {RATE_LIMIT_WAIT}s")
@@ -402,6 +406,10 @@ def run_model(model: str, provider: str, effort: str, scenarios: list[dict],
             result = run_scenario(agent, scenario)
         print_result(result)
         results.append(result)
+        if result.error and DAILY_QUOTA.search(result.error):
+            print(f"\n   Daily quota for {model} is used up: stopping this model after "
+                  f"{len(results)} of {len(scenarios)} scenarios.")
+            break
     seconds = time.perf_counter() - started
 
     passed = sum(r.passed for r in results)

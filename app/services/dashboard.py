@@ -14,7 +14,7 @@ def get_stats() -> Stats:
         row = repo.dashboard_counts(conn)
     return Stats(requests=row["requests"], completed_actions=row["completed"],
                  failed_actions=row["failed"], needs_info_actions=row["needs_info"],
-                 cost_usd=row["cost_usd"], input_tokens=row["input_tokens"],
+                 input_tokens=row["input_tokens"],
                  cache_read_tokens=row["cache_read_tokens"], output_tokens=row["output_tokens"])
 
 
@@ -62,7 +62,7 @@ def _usage(row: repo.Row) -> Optional[Usage]:
         return None
     return Usage(model=row["model"], input_tokens=row["input_tokens"],
                  output_tokens=row["output_tokens"], cache_read_tokens=row["cache_read_tokens"],
-                 cache_write_tokens=row["cache_write_tokens"], cost_usd=row["cost_usd"])
+                 cache_write_tokens=row["cache_write_tokens"])
 
 
 def _action_entry(row: repo.Row) -> ActionEntry:

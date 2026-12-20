@@ -49,8 +49,7 @@ CREATE TABLE IF NOT EXISTS interactions (
     input_tokens       INTEGER,            -- all input tokens, cached ones included
     output_tokens      INTEGER,            -- thinking included
     cache_read_tokens  INTEGER,
-    cache_write_tokens INTEGER,
-    cost_usd           REAL                -- NULL when the model has no price in app/agent/usage.py
+    cache_write_tokens INTEGER
 );
 
 -- One row per action the agent ran for a request, written by code, not by the model.
